@@ -644,6 +644,18 @@ says what you can do about a finding.
   allows hosts by name, allow those two hosts. For one run, the check is
   also `unknown`, with `has not run yet`, for a few minutes after
   MMWatchdog starts, until its first run ends.
+- **A flaw on CISA's list does not alert on a Debian node.** Debian's
+  security team rates some flaws `unimportant` for a package: Debian does
+  not treat the flaw as a security problem for that package. The check
+  leaves out only the entry that carries that rating. When the check is
+  healthy, the message says `MMWatchdog left out` and names each left-out
+  flaw with its CVE and source package. Read the flaw's
+  page at `security-tracker.debian.org` before you rely on the rating,
+  because Debian also uses `unimportant` for some packages that have left
+  Debian's security support. Ubuntu's records carry no such rating, so an
+  Ubuntu node leaves out nothing.
+  [The module page](../reference/modules/known_exploited_vulnerabilities_in_installed_packages.md#when-the-check-fails-and-when-it-cannot-check)
+  gives the rule and a whole message.
 - **The check for known exploited flaws sends the node's package names.**
   Each run sends OSV.dev the names of the node's source packages and the
   release, such as `Debian:13`, but no installed versions. CISA's list is

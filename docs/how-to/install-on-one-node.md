@@ -273,7 +273,7 @@ you.
     ```
 
     ```text
-    mmwatchdog 0.4.0 (ad75e5909a0af9b03215d2b2ac4c5bdfa9a56777, linux/amd64, modified=false)
+    mmwatchdog 0.4.0 (d394c32ac23911643789051c75ffe437e13aa0bd, linux/amd64, modified=false)
     ```
 
     ```text
