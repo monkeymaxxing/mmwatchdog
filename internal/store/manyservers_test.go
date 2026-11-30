@@ -64,7 +64,8 @@ func TestManyServersGroupedByExactFinding(t *testing.T) {
 		"pager":   chatTaking("https://pager.example.com", "sos"),
 		"hotline": hotline(),
 	}
-	h := &groupingHub{t: t, s: s, destinations: destinations, grouping: fleet.AlertGroupingState{Sent: map[string]time.Time{}, Quiet: map[string]time.Time{}, Window: fleet.AlertGroupingWindow}}
+	h := &groupingHub{t: t, s: s, destinations: destinations, grouping: fleet.AlertGroupingState{Sent: map[string]time.Time{}, Quiet: map[string]time.Time{}, Window: fleet.AlertGroupingWindow}, now: start}
+	s.RetentionNow = func() time.Time { return h.now }
 
 	// The scenario. Node i has findings i%200 and (7i+3)%200, version A on
 	// even nodes and B on odd ones, and finding 0 is sos on every 400th
