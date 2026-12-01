@@ -22,14 +22,9 @@ used a monitoring tool before. If you have used
 your agent, or follow [Install](#install) and [First run](#first-run)
 yourself.
 
-MMWatchdog runs on each server that it watches. Such a server is called a
-**node**. One `mmwatchdog` process on the node runs the node's checks,
-restarts services, and sends the node's alerts, so a node needs no other
-machine.
+MMWatchdog runs on each server it watches, called a **node**. One `mmwatchdog` process on each node runs its checks, restarts services, and sends its alerts, so it doesn't need another machine.
 
-If you have several servers, one node can also be the **fleet hub**. The
-other nodes report to the fleet hub, and `mmwatchdog fleet` on the fleet hub
-shows every node in one place.
+If you have several servers, one node can also be the **fleet hub**. The other nodes report to it, and running `mmwatchdog fleet` on the fleet hub shows every node in one place.
 
 You install MMWatchdog on your nodes with
 [MMX](https://github.com/monkeymaxxing/mmx), the Monkeymaxxing tool that
@@ -68,8 +63,7 @@ Monkeymaxxing Stack to use MMWatchdog.
 
 The first monitoring on many servers is a cron job: a script that requests
 a page of the application every minute, and sends an email when the request
-fails. A coding agent will often write such a script too, because the script
-is quick to write:
+fails. A coding agent will often write one too, because it's quick to write:
 
 ```sh
 #!/bin/sh
@@ -80,12 +74,7 @@ then
 fi
 ```
 
-The script does not remember what it found one minute ago. So the script
-cannot wait to see whether a failure lasts, cannot tell a new problem from
-a problem that it already reported, and cannot tell you when the problem is
-over. While `myapp` is down, the script sends 60 emails an hour. One slow
-answer at night sends an email too. And the script does nothing to fix
-`myapp`.
+The script doesn't remember what it found a minute ago. So it can't wait to see whether a failure lasts, can't tell a new problem from one it already reported, and can't tell you when the problem is over. While `myapp` is down, it sends 60 emails an hour. One slow response at night sends an email too, and it does nothing to fix `myapp`.
 
 MMWatchdog is a monitoring tool. It keeps watching, remembers what it saw,
 and acts on what you told it:
@@ -211,8 +200,7 @@ differs in these ways:
   [Mattermost](https://mattermost.com/), and [Pushover](https://pushover.net/) today, and your coding agent can
   [add another destination](docs/reference/writing-modules.md) as a module of your
   own.
-- **The fleet view is part of the same program.** The view of many Monit
-  servers is [M/Monit](https://mmonit.com/), a separate product with a paid license. In MMWatchdog,
+- **The fleet view is part of the same program.** Viewing multiple Monit servers requires [M/Monit](https://mmonit.com/), a separate paid product. In MMWatchdog,
   one node takes the fleet hub role.
 - **YAML, with names that say what happens.** Monit has a configuration
   language of its own. MMWatchdog uses YAML, and `mmwatchdog validate`
@@ -231,8 +219,7 @@ names that say exactly what they do:
 - `fail_when: the_unit_is_not_active`
 - `no_alerts_or_recovery_actions_while_these_checks_fail: [postgres/service_is_running]`
 
-Each setting is written on the thing that the setting affects: the timings
-of a check group are in the check group. `sudo mmwatchdog config` shows the
+Each setting lives in the section it affects: a check group's timings sit inside that check group. `sudo mmwatchdog config` shows the
 values that are in effect on the node.
 
 ### Your coding agent writes and runs it
@@ -261,8 +248,7 @@ states, and one message when the problem is over.
   the check of its database fails.
 - `sudo mmwatchdog maintenance on myapp --for 30m` keeps the check group
   `myapp` quiet during planned work. The maintenance ends by itself.
-- When a destination cannot be reached, the node keeps the alert for the
-  time that the node's settings state, and tries again.
+- When a destination can't be reached, the node keeps the alert for as long as its settings allow and tries again.
 
 ### It repairs what it can
 
@@ -380,7 +366,7 @@ keep_measurement_history_for: 7d                   # keep every reading for 7 da
 measurement_history_size_limit: 256MiB             # and never more than 256 MiB of readings
 ```
 
-Every node states these six settings.
+Every node sets these six settings.
 
 ```yaml
 # /etc/mmwatchdog/alert_destinations.yml
@@ -480,7 +466,7 @@ project that installs both. First install
 [MMX](https://github.com/monkeymaxxing/mmx#install) on your controller
 machine.
 
-The block below asks your node for its processor kind, downloads the
+The block below asks your node for its CPU architecture, downloads the
 matching archive and its checksum file into the current folder, checks the
 download, and unpacks it. Put your node's SSH login in the first line:
 
@@ -507,15 +493,12 @@ echo "Unpacked the MMX project: cd mmwatchdog-$version-$platform"
 Then go into the folder that the last line names. That folder is the MMX
 project, and [First run](#first-run) works in it.
 
-The checksum finds a damaged download. To check also that GitHub built the
-archive from this repository, run
+The checksum finds a damaged download. To also verify that GitHub built the archive from this repository, run
 `gh attestation verify mmwatchdog-0.4.0-linux-amd64.tar.gz --repo monkeymaxxing/mmwatchdog`
 (with your archive's name) with the [GitHub CLI](https://cli.github.com/).
 
 **By hand.** `uname -m` on the node prints `x86_64` for the archive
-`linux-amd64`, and `aarch64` for `linux-arm64`. One project serves nodes of
-one kind: for x86-64 nodes and ARM64 nodes together, unpack both archives
-and use two projects.
+`linux-amd64`, and `aarch64` for `linux-arm64`. One project serves nodes of one architecture: if you have both x86-64 and ARM64 nodes, unpack both archives and use two projects.
 
 **Upgrade.** Run the block again with the new version, and copy your
 own files from the old project into the new one;
@@ -587,8 +570,7 @@ In the unpacked MMX project:
 **What the install does to the node.** MMX copies the `mmwatchdog` program
 to `/usr/local/bin`, the configuration to `/etc/mmwatchdog`, and the modules
 to `/usr/local/lib/mmwatchdog`. MMX starts MMWatchdog as the systemd
-service `mmwatchdog.service`, which runs as root. MMX also creates the
-system account `mmwatchdog`, which runs the checks that need no root.
+service `mmwatchdog.service`, which runs as root. MMX also creates the system account `mmwatchdog`, which runs the checks that don't need root.
 MMWatchdog keeps its state in `/var/lib/mmwatchdog`.
 
 [Install on one node](docs/how-to/install-on-one-node.md) covers each step in full, and
@@ -683,12 +665,7 @@ unit. Fix the cause, then run `sudo mmwatchdog reset-recovery-attempts myapp`.
 
 ## How it works
 
-On each node, systemd runs one `mmwatchdog` process. That process runs each
-check when the check is due, and remembers the result. When a check has
-failed for long enough, the process records the failure, restarts the
-systemd unit if the check group says so, and puts the alert in a queue. The
-process sends each queued alert and tries again when a destination cannot be
-reached.
+On each node, systemd runs one `mmwatchdog` process. It runs each check when it's due and remembers the result. When a check fails for long enough, it records the failure, restarts the systemd unit if the check group says so, and queues the alert. It then sends each queued alert and retries if a destination can't be reached.
 
 The commands `mmwatchdog status`, `mmwatchdog events`, and the others talk
 to that process on the same node. MMX only installs and updates MMWatchdog;
