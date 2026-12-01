@@ -191,6 +191,8 @@ func TestOfficialDestinationVerificationRefusesOnlyConfirmedErrors(t *testing.T)
 		"telegram": {
 			{"valid chat", 200, `{"ok":true,"result":{}}`, true},
 			{"unauthorized token", 401, `{"ok":false,"error_code":401,"description":"Unauthorized"}`, false},
+			{"unknown bot id", 404, `{"ok":false,"error_code":404,"description":"Not Found"}`, false},
+			{"unconfirmed not found", 404, `{"ok":false,"error_code":404,"description":"Other"}`, true},
 			{"unknown chat", 400, `{"ok":false,"error_code":400,"description":"Bad Request: chat not found"}`, false},
 			{"inferred bot removed", 403, `{"ok":false,"error_code":403,"description":"Forbidden: bot was kicked from the group chat"}`, true},
 			{"unconfirmed unauthorized", 401, `{"ok":false,"error_code":401,"description":"Other unauthorized response"}`, true},
@@ -260,6 +262,101 @@ func TestOfficialDestinationVerificationRefusesConnectionAndCertificateFailures(
 					t.Fatalf("untrusted certificate accepted: %+v", verified)
 				}
 			})
+		})
+	}
+}
+
+func TestOfficialDestinationVerificationRefusesMalformedCredentials(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name   string
+		module string
+		inputs map[string]any
+		files  map[string]string
+		secret string
+	}{
+		{
+			name:   "discord",
+			module: "discord",
+			inputs: map[string]any{"webhook_url_file": "/etc/mmwatchdog/secrets/discord"},
+			files:  map[string]string{"webhook_url_file": "not-a-discord-webhook-secret"},
+			secret: "not-a-discord-webhook-secret",
+		},
+		{
+			name:   "slack",
+			module: "slack",
+			inputs: map[string]any{"webhook_url_file": "/etc/mmwatchdog/secrets/slack"},
+			files:  map[string]string{"webhook_url_file": "not-a-slack-url-secret"},
+			secret: "not-a-slack-url-secret",
+		},
+		{
+			name:   "mattermost",
+			module: "mattermost",
+			inputs: map[string]any{"webhook_url_file": "/etc/mmwatchdog/secrets/mattermost"},
+			files:  map[string]string{"webhook_url_file": "https://chat.example.com/not-hooks/secretval"},
+			secret: "secretval",
+		},
+		{
+			name:   "pushover_bad_token",
+			module: "pushover",
+			inputs: pushoverInputs("http://127.0.0.1:1"),
+			files: map[string]string{
+				"application_token_file": "short&extra=injected",
+				"user_or_group_key_file": pushoverUserOrGroupKey,
+			},
+			secret: "short&extra=injected",
+		},
+		{
+			name:   "pushover_bad_user_key",
+			module: "pushover",
+			inputs: pushoverInputs("http://127.0.0.1:1"),
+			files: map[string]string{
+				"application_token_file": pushoverApplicationToken,
+				"user_or_group_key_file": "bad-user-key-secret",
+			},
+			secret: "bad-user-key-secret",
+		},
+		{
+			name:   "telegram",
+			module: "telegram",
+			inputs: map[string]any{"bot_token_file": "/etc/mmwatchdog/secrets/telegram", "bot_api_server_url": "http://127.0.0.1:1", "chat_id": "-1001234567890"},
+			files:  map[string]string{"bot_token_file": "malformed-telegram-token"},
+			secret: "malformed-telegram-token",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			server := startService(t, func(received) (int, string) {
+				t.Error("malformed credential must be rejected before making an HTTP request")
+				return 200, "ok"
+			})
+			inputs := map[string]any{}
+			for k, v := range tc.inputs {
+				inputs[k] = v
+			}
+			if tc.module == "pushover" {
+				inputs = pushoverInputs(server.URL)
+			} else if tc.module == "telegram" {
+				inputs["bot_api_server_url"] = server.URL
+			}
+			result := runWithRequest(t, tc.module, map[string]any{"protocol": 1, "verify_destination": true, "inputs": inputs, "file_contents": tc.files})
+			if result.exitStatus != 0 {
+				t.Fatalf("verification exited %d: %s", result.exitStatus, result.stderr)
+			}
+			var verified checksandalerts.DestinationVerification
+			if err := json.Unmarshal([]byte(result.stdout), &verified); err != nil {
+				t.Fatal(err)
+			}
+			if !verified.CanVerifyWithoutMessage || verified.AcceptsAddressAndCredential {
+				t.Fatalf("malformed credential was not refused: %+v", verified)
+			}
+			if len(server.got()) != 0 {
+				t.Fatalf("made %d HTTP requests for malformed credential", len(server.got()))
+			}
+			if result.holds(tc.secret) {
+				t.Fatalf("verification exposed malformed secret: %+v", result)
+			}
 		})
 	}
 }

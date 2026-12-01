@@ -762,7 +762,7 @@ func (d *Daemon) reload() (ReloadResult, error) {
 	old, next := d.route(), d.routeFor(c)
 	changed := []string{}
 	for _, name := range checksandalerts.Names(next.Destinations) {
-		if previous, exists := old.Destinations[name]; !exists || !checksandalerts.SameDestination(previous, next.Destinations[name]) {
+		if previous, exists := old.Destinations[name]; !exists || !checksandalerts.SameVerificationInputs(previous, next.Destinations[name]) {
 			changed = append(changed, name)
 		}
 	}

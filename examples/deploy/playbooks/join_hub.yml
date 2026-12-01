@@ -381,7 +381,12 @@ fleet_stages:
                 script: |
                   marker=/usr/local/lib/mmwatchdog/deploy_opened_maintenance
                   [ -e "$marker" ] || exit 0
-                  /usr/local/bin/mmwatchdog maintenance off --every-check-group || exit 1
+                  # Exit status 1: the window is off on this node, but the hub
+                  # did not get it yet. The node's next report carries the
+                  # change, so remove the marker while keeping the CLI warning.
+                  maintenance_state=0
+                  /usr/local/bin/mmwatchdog maintenance off --every-check-group || maintenance_state=$?
+                  [ "$maintenance_state" -le 1 ] || exit 1
                   rm -f "$marker" || exit 1
                   exit 2
                 dryrun: |

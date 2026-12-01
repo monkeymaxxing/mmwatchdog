@@ -123,7 +123,11 @@ func (d *Daemon) deliveriesFromMemory(event checksandalerts.Event, route store.A
 	alert := d.store.PreparedEvent(event, route)
 	from := store.QueuedBy{Role: store.StandaloneSender, Node: d.store.Node, FleetIdentity: d.store.FleetIdentity}
 	switch {
-	case event.DeliverOnThisNode || !route.Joined && !route.Hub:
+	case event.DeliverOnThisNode:
+		if route.Joined {
+			from.Role, from.DestinationsWhoseServiceKeepsIncidents = store.FallbackSender, route.DestinationsWhoseServiceKeepsIncidents
+		}
+	case !route.Joined && !route.Hub:
 	case route.Hub:
 		from.Role = store.FleetHubSender
 	case event.CheckGroup == checksandalerts.NodeReportsCheckGroup && event.Check == checksandalerts.HubCheck:

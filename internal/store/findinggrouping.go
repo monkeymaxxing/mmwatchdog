@@ -104,13 +104,20 @@ func nodeIncidentsOfMessage(tx *sql.Tx, message checksandalerts.Event, members [
 		}
 		switch {
 		case closing:
+			exact, seq := exactFinding, sequence
+			if m.ExactFinding != "" && (!known || m.ExactFindingSequence >= sequence || exact == "") {
+				exact, seq = m.ExactFinding, m.ExactFindingSequence
+			}
+			if exact != "" {
+				m.ExactFinding, m.ExactFindingSequence = exact, seq
+			}
 			if known {
+				if e = preservePendingExactFinding(tx, m.Node, m.Incident, exact); e != nil {
+					return nil, false, nil, e
+				}
 				if _, e = tx.Exec("DELETE FROM fleet_node_incidents WHERE reporter=? AND incident_id=?", m.Node, m.Incident); e != nil {
 					return nil, false, nil, e
 				}
-			}
-			if m.ExactFinding == "" {
-				m.ExactFinding = exactFinding
 			}
 			// Its alerts never went out, so neither does its closing alert.
 			if setAside != "" {
@@ -397,13 +404,30 @@ func (set IncidentSet) groupedOpening(tx *sql.Tx, at int64, name string, dest ch
 	return queueToDestination(tx, at, name, dest, key, m, from, key)
 }
 
+// preservePendingExactFinding keeps the exact finding on any membership row
+// of the incident that still waits to be named as joined or changed in its
+// key's next update, before fleet_node_incidents deletes the incident. Exact
+// findings are single-line text, so the saved text follows a line break inside
+// pending_change until the update runs or the row's pending change is cleared.
+func preservePendingExactFinding(tx *sql.Tx, reporter, incident, exactFinding string) error {
+	if exactFinding == "" {
+		return nil
+	}
+	_, e := tx.Exec(`UPDATE fleet_incident_set SET pending_change=pending_change||char(10)||?
+ WHERE reporter=? AND incident_id=? AND pending_change IN ('`+pendingJoined+`','`+pendingChanged+`')`, exactFinding, reporter, incident)
+	return e
+}
+
 // groupedClosing applies an alert that closes node incidents of a grouped
-// key, standing for members, to the destination's set. A member whose
-// incident the set does not hold, such as one opened before the hub
-// grouped its key, goes as it would without grouping. While other
-// incidents of the key stay open, the closed members are marked recovered
-// for the key's next update; when the last one closes, the key's pending
-// changes go out and then its one closing alert (queueClosings).
+// key, standing for members, to the destination's set. A member not held in
+// the set goes as an ungrouped closing alert only when this destination
+// recorded an ungrouped opening for that incident in incident_alert_destinations
+// and no set-aside entry covers it (so a chat destination narrowed before an
+// exact finding arrived still gets its recovery, while set-aside findings and
+// report-closed incidents send nothing). While other incidents of the key stay
+// open, the closed members are marked recovered for the key's next update;
+// when the last one closes, the key's pending changes go out and then its one
+// closing alert (queueClosings).
 func (set IncidentSet) groupedClosing(tx *sql.Tx, at int64, name string, dest checksandalerts.Destination, message checksandalerts.Event, members []checksandalerts.Event, from QueuedBy, now time.Time) error {
 	unknown, held := []checksandalerts.Event{}, []checksandalerts.Event{}
 	for _, m := range members {
@@ -413,11 +437,23 @@ func (set IncidentSet) groupedClosing(tx *sql.Tx, at int64, name string, dest ch
 		}
 		if exists {
 			held = append(held, m)
-		} else {
+			continue
+		}
+		if dest.MMHotline() != nil || from.keepsIncidents(name, dest) {
+			continue
+		}
+		if _, covered := from.SetAsideFindings.Covering(m.CheckGroup+"/"+m.Check, m.Finding, m.ExactFinding, m.AlertSeverity); covered {
+			continue
+		}
+		var openedHere bool
+		if e := tx.QueryRow("SELECT EXISTS(SELECT 1 FROM incident_alert_destinations WHERE incident_id=? AND destination=?)", m.Incident, name).Scan(&openedHere); e != nil {
+			return e
+		}
+		if openedHere {
 			unknown = append(unknown, m)
 		}
 	}
-	if len(unknown) > 0 && dest.MMHotline() == nil && !from.keepsIncidents(name, dest) {
+	if len(unknown) > 0 {
 		if e := queueEvent(tx, at, name, dest, onlyStillOpen(message, unknown, members, from.hub())); e != nil {
 			return e
 		}
@@ -448,7 +484,7 @@ func (set IncidentSet) groupedClosing(tx *sql.Tx, at int64, name string, dest ch
 	if e != nil {
 		return e
 	}
-	closings, e := set.closeKeys(tx, changed, waiting, dest.MMHotline() != nil, now)
+	closings, e := set.closeKeys(tx, changed, waiting, dest.MMHotline() != nil, false, now)
 	if e != nil {
 		return e
 	}
@@ -465,8 +501,12 @@ func (set IncidentSet) groupedClosing(tx *sql.Tx, at int64, name string, dest ch
 func (set IncidentSet) queueClosings(tx *sql.Tx, at int64, name string, dest checksandalerts.Destination, closings []keyClosing, closedBy map[string][]checksandalerts.Event, cause checksandalerts.Event, from QueuedBy, now time.Time) error {
 	for _, c := range closings {
 		if c.stillOpen == nil {
-			if e := set.queueUpdate(tx, at, name, dest, c.key, true, from, now); e != nil {
+			addedSeverity, e := set.queueUpdate(tx, at, name, dest, c.key, true, c.announced, from, now)
+			if e != nil {
 				return e
+			}
+			if addedSeverity != "" {
+				c.sent = lowestFirst(append(slices.Clone(c.sent), addedSeverity))
 			}
 		}
 		var e error
@@ -506,10 +546,10 @@ const pendingChangesOfKey = `SELECT s.reporter, s.incident_id, s.node, s.pending
 // it adds or changes, and info when it only names nodes that are ok again.
 // When the key closes (closing), every change is due, and an update of
 // recovered nodes alone is left out: the closing alert names them.
-func (set IncidentSet) queueUpdate(tx *sql.Tx, at int64, name string, dest checksandalerts.Destination, key string, closing bool, from QueuedBy, now time.Time) error {
+func (set IncidentSet) queueUpdate(tx *sql.Tx, at int64, name string, dest checksandalerts.Destination, key string, closing bool, announced []string, from QueuedBy, now time.Time) (string, error) {
 	rows, e := tx.Query(pendingChangesOfKey, set.with(key)...)
 	if e != nil {
-		return e
+		return "", e
 	}
 	every := from.newlyAffectedNodesEvery()
 	lastTick := now.UnixNano() / int64(every) * int64(every)
@@ -520,7 +560,13 @@ func (set IncidentSet) queueUpdate(tx *sql.Tx, at int64, name string, dest check
 		var group, check, finding string
 		if e = rows.Scan(&p.reporter, &p.incident, &p.node, &p.change, &p.severity, &p.marked, &group, &check, &finding, &p.exactFinding); e != nil {
 			_ = rows.Close() // This cursor only reads data; scan and iteration errors already determine the result.
-			return e
+			return "", e
+		}
+		if change, saved, ok := strings.Cut(p.change, "\n"); ok {
+			p.change = change
+			if p.exactFinding == "" {
+				p.exactFinding = saved
+			}
 		}
 		if !closing && p.marked >= lastTick && (p.change == pendingRecovered || p.severity != "sos") {
 			waiting = true
@@ -531,12 +577,12 @@ func (set IncidentSet) queueUpdate(tx *sql.Tx, at int64, name string, dest check
 	}
 	_ = rows.Close() // This cursor only reads data; scan and iteration errors already determine the result.
 	if e = rows.Err(); e != nil {
-		return e
+		return "", e
 	}
 	named, recoveredReporters := pending[:0:0], map[string]bool{}
 	for _, p := range pending {
 		if _, e = tx.Exec("UPDATE fleet_incident_set SET pending_change='' WHERE "+inSet+" AND reporter=? AND incident_id=?", set.with(p.reporter, p.incident)...); e != nil {
-			return e
+			return "", e
 		}
 		// The node's current open membership of the key decides what the
 		// update says of it: a node whose incident recovered and that
@@ -551,7 +597,7 @@ func (set IncidentSet) queueUpdate(tx *sql.Tx, at int64, name string, dest check
 			recoveredReporters[p.reporter] = true
 			var failingAgain bool
 			if e = tx.QueryRow("SELECT EXISTS(SELECT 1 FROM fleet_incident_set WHERE "+inSet+" AND incident_key=? AND reporter=? AND state=?)", set.with(key, p.reporter, FleetIncidentOpen)...).Scan(&failingAgain); e != nil {
-				return e
+				return "", e
 			}
 			if failingAgain {
 				continue
@@ -565,23 +611,30 @@ func (set IncidentSet) queueUpdate(tx *sql.Tx, at int64, name string, dest check
 		nextDue = nextSharedTick(now, every).UnixNano()
 	}
 	if _, e = tx.Exec("UPDATE fleet_incident_keys SET next_update_due=? WHERE "+inSet+" AND incident_key=?", append([]any{nextDue}, set.with(key)...)...); e != nil {
-		return e
+		return "", e
 	}
 	added := slices.ContainsFunc(pending, func(p pendingNode) bool { return p.change != pendingRecovered })
 	if len(pending) == 0 || closing && !added {
-		return nil
+		return "", nil
 	}
-	a, e := set.announcement(tx, key)
-	if e != nil {
-		return e
+	if !closing {
+		a, e := set.announcement(tx, key)
+		if e != nil {
+			return "", e
+		}
+		announced = a.exactFindings
 	}
-	update := findingNodesUpdate(key, about, pending, a.exactFindings, from, now)
+	update := findingNodesUpdate(key, about, pending, announced, from, now)
+	addedSeverity := ""
 	if added {
-		if e = set.recordSent(tx, key, update.AlertSeverity); e != nil {
-			return e
+		addedSeverity = update.AlertSeverity
+		if !closing {
+			if e = set.recordSent(tx, key, update.AlertSeverity); e != nil {
+				return "", e
+			}
 		}
 	}
-	return queueToDestination(tx, at, name, dest, key, update, from, "")
+	return addedSeverity, queueToDestination(tx, at, name, dest, key, update, from, "")
 }
 
 // findingNodesUpdate is the finding_nodes_changed update of the key about,
@@ -722,10 +775,11 @@ func (s *Store) SendDueUpdatesAndReminders(destinations map[string]checksandaler
 		send   func(set IncidentSet, name string, dest checksandalerts.Destination, key string) error
 	}{
 		{"next_update_due", func(set IncidentSet, name string, dest checksandalerts.Destination, key string) error {
-			return set.queueUpdate(tx, now.UnixNano(), name, dest, key, false, from, now)
+			_, e := set.queueUpdate(tx, now.UnixNano(), name, dest, key, false, nil, from, now)
+			return e
 		}},
 		{"next_reminder_due", func(set IncidentSet, name string, dest checksandalerts.Destination, key string) error {
-			return set.remind(tx, name, dest, key, from, now)
+			return set.remind(tx, name, dest, destinations, key, from, now)
 		}},
 	} {
 		rows, e := tx.Query(dueKeys(due.column), now.UnixNano())
@@ -767,21 +821,48 @@ func (s *Store) SendDueUpdatesAndReminders(destinations map[string]checksandaler
 	return tx.Commit()
 }
 
+// scheduleGroupedReminders keeps fleet_incident_keys.next_reminder_due aligned
+// with each destination's current remind_every on start and reload: enabling
+// reminders starts the schedule for already-announced open grouped keys, and
+// disabling them clears it.
+func scheduleGroupedReminders(tx *sql.Tx, destinations map[string]checksandalerts.Destination, now time.Time) error {
+	for _, name := range checksandalerts.Names(destinations) {
+		dest := destinations[name]
+		set, _ := IncidentSetOf(name, dest)
+		every := remindEvery(dest)
+		if every <= 0 {
+			if _, e := tx.Exec("UPDATE fleet_incident_keys SET next_reminder_due=0 WHERE "+inSet+" AND next_reminder_due!=0", set.with()...); e != nil {
+				return e
+			}
+			continue
+		}
+		due := now.Add(every).UnixNano()
+		if _, e := tx.Exec(`UPDATE fleet_incident_keys SET next_reminder_due=?
+ WHERE `+inSet+` AND (next_reminder_due=0 OR next_reminder_due>?) AND announced_alert_severity!=''
+ AND EXISTS (SELECT 1 FROM fleet_incident_set s
+  WHERE s.destination=fleet_incident_keys.destination AND s.alert_source=fleet_incident_keys.alert_source
+   AND s.incident_key=fleet_incident_keys.incident_key AND s.state=? AND s.grouped_by_exact_finding=1)`,
+			append([]any{due}, set.with(due, FleetIncidentOpen)...)...); e != nil {
+			return e
+		}
+	}
+	return nil
+}
+
 // remind queues the hub's one reminder for the destination name and the
 // key, while at least one member is eligible: open in the set, grouped by
 // exact finding (a member without an exact finding keeps its node's own
 // reminders, which intake lets through: hubRemindsOf), eligible on its node (reminder_eligible: neither in maintenance nor in quiet time),
-// and still routed to the destination at its current severity, which the
-// membership row has as long as every raise went to the destination. The
-// next reminder is due remind_every later; without an eligible member, the
-// hub looks again a minute later.
-func (set IncidentSet) remind(tx *sql.Tx, name string, dest checksandalerts.Destination, key string, from QueuedBy, now time.Time) error {
+// and still routed to the destination at its current severity and routing
+// filter. The next reminder is due remind_every later; without an eligible
+// member, the hub looks again a minute later.
+func (set IncidentSet) remind(tx *sql.Tx, name string, dest checksandalerts.Destination, destinations map[string]checksandalerts.Destination, key string, from QueuedBy, now time.Time) error {
 	every := remindEvery(dest)
 	if every <= 0 {
 		_, e := tx.Exec("UPDATE fleet_incident_keys SET next_reminder_due=0 WHERE "+inSet+" AND incident_key=?", set.with(key)...)
 		return e
 	}
-	rows, e := tx.Query(`SELECT s.node, s.alert_severity, s.check_group, s.check_name, s.finding, n.opened FROM fleet_incident_set s
+	rows, e := tx.Query(`SELECT s.node, s.alert_severity, s.check_group, s.check_name, s.finding, n.opened, n.send_alerts_only_to_destinations FROM fleet_incident_set s
  JOIN fleet_node_incidents n ON n.reporter=s.reporter AND n.incident_id=s.incident_id
  WHERE s.destination=? AND s.alert_source=? AND s.incident_key=? AND s.state=? AND s.grouped_by_exact_finding=1 AND n.reminder_eligible=1 AND n.set_aside_entry='' AND n.alert_severity=s.alert_severity ORDER BY s.node`, set.with(key, FleetIncidentOpen)...)
 	if e != nil {
@@ -790,12 +871,24 @@ func (set IncidentSet) remind(tx *sql.Tx, name string, dest checksandalerts.Dest
 	reminder := checksandalerts.Event{Type: "reminder", Destination: name, Node: from.Node}
 	var opened int64
 	for rows.Next() {
-		var node, severity string
+		var node, severity, group, check, finding, onlyToRaw string
 		var since int64
-		if e = rows.Scan(&node, &severity, &reminder.CheckGroup, &reminder.Check, &reminder.Finding, &since); e != nil {
+		if e = rows.Scan(&node, &severity, &group, &check, &finding, &since, &onlyToRaw); e != nil {
 			_ = rows.Close() // This cursor only reads data; scan and iteration errors already determine the result.
 			return e
 		}
+		var onlyTo *[]string
+		if onlyToRaw != "" {
+			onlyTo = &[]string{}
+			if e = json.Unmarshal([]byte(onlyToRaw), onlyTo); e != nil {
+				_ = rows.Close() // This cursor only reads data; scan and iteration errors already determine the result.
+				return e
+			}
+		}
+		if !config.GoesTo(name, dest, checksandalerts.Event{Type: "reminder", AlertSeverity: severity, SendAlertsOnlyToDestinations: onlyTo}, destinations) {
+			continue
+		}
+		reminder.CheckGroup, reminder.Check, reminder.Finding = group, check, finding
 		reminder.AlertSeverity = config.HigherSeverity(reminder.AlertSeverity, severity)
 		if len(reminder.Nodes) < CombinedNames {
 			reminder.Nodes = append(reminder.Nodes, node)

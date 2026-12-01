@@ -226,9 +226,13 @@ func (d Destination) CredentialFilesTooLarge(contents map[string]string) error {
 // can name the receiver (a Pushover user key, a Slack webhook URL).
 func (d *Destination) CaptureCredentialContent(fileContents map[string]string) {
 	contents := map[string]string{}
+	verifyContents := map[string]string{}
+	credentialReadable, verifyReadable := true, true
 	if d.Inputs != nil {
 		for input, path := range d.Inputs.CredentialFiles() {
-			if IsCertificateAuthorityFileInput(input) || d.credentialAuthenticatesTheSender(input) {
+			forIdentity := !IsCertificateAuthorityFileInput(input) && !d.credentialAuthenticatesTheSender(input)
+			forVerification := d.credentialUsedByVerification(input)
+			if !forIdentity && !forVerification {
 				continue
 			}
 			content, err := "", error(nil)
@@ -238,14 +242,50 @@ func (d *Destination) CaptureCredentialContent(fileContents map[string]string) {
 				content, err = d.Inputs.ReadCredentialFile(input, path)
 			}
 			if err != nil {
-				d.CredentialContentFingerprint = ""
-				return
+				if forIdentity {
+					credentialReadable = false
+				}
+				if forVerification {
+					verifyReadable = false
+				}
+				continue
 			}
-			contents[input] = content
+			if forIdentity {
+				contents[input] = content
+			}
+			if forVerification {
+				verifyContents[input] = content
+			}
 		}
 	}
-	encoded, _ := json.Marshal(contents)
-	d.CredentialContentFingerprint = fmt.Sprintf("%x", sha256.Sum256(encoded))
+	if credentialReadable {
+		encoded, _ := json.Marshal(contents)
+		d.CredentialContentFingerprint = fmt.Sprintf("%x", sha256.Sum256(encoded))
+	} else {
+		d.CredentialContentFingerprint = ""
+	}
+	if verifyReadable {
+		encoded, _ := json.Marshal(verifyContents)
+		d.VerificationContentFingerprint = fmt.Sprintf("%x", sha256.Sum256(encoded))
+	} else {
+		d.VerificationContentFingerprint = ""
+	}
+}
+
+// credentialUsedByVerification reports a file input whose content the module's
+// quiet verification reads. MMHotline has no quiet verification, and webhook
+// verification connects over TCP/TLS without sending its bearer token.
+func (d Destination) credentialUsedByVerification(input string) bool {
+	switch d.Inputs.(type) {
+	case *MMHotlineDestination:
+		return false
+	case *Webhook:
+		return input == "trusted_certificate_authority_file"
+	case *Email:
+		return input == "login_password_file" || input == "trusted_certificate_authority_file"
+	default:
+		return true
+	}
 }
 
 // credentialAuthenticatesTheSender reports a credential file of a core module
@@ -275,6 +315,37 @@ func SameDestination(a, b Destination) bool {
 		return false
 	}
 	return a.Inputs.sameTarget(b.Inputs)
+}
+
+// SameVerificationInputs reports whether a and b have the same inputs for
+// quiet verification on reload. It extends SameDestination with the sender,
+// login, TLS, and certificate authority inputs that each quiet verifier checks,
+// without changing SameDestination's outbox-retention rules.
+func SameVerificationInputs(a, b Destination) bool {
+	if !SameDestination(a, b) {
+		return false
+	}
+	if a.TimeLimitPerDeliveryAttempt.Value() != b.TimeLimitPerDeliveryAttempt.Value() {
+		return false
+	}
+	if a.VerificationContentFingerprint != b.VerificationContentFingerprint {
+		return false
+	}
+	switch x := a.Inputs.(type) {
+	case *Email:
+		y := b.Inputs.(*Email)
+		return x.From == y.From &&
+			x.SMTPConnectionSecurity == y.SMTPConnectionSecurity &&
+			x.DangerouslySkipServerCertificateCheck == y.DangerouslySkipServerCertificateCheck &&
+			x.LoginUser == y.LoginUser &&
+			(x.LoginPasswordFile == "") == (y.LoginPasswordFile == "") &&
+			(x.TrustedCertificateAuthorityFile == "") == (y.TrustedCertificateAuthorityFile == "")
+	case *Webhook:
+		y := b.Inputs.(*Webhook)
+		return x.DangerouslySkipServerCertificateCheck == y.DangerouslySkipServerCertificateCheck &&
+			(x.TrustedCertificateAuthorityFile == "") == (y.TrustedCertificateAuthorityFile == "")
+	}
+	return true
 }
 
 func (d *Destination) UnmarshalYAML(n *yaml.Node) error {

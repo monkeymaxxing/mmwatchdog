@@ -211,10 +211,12 @@ type keyClosing struct {
 	// last open incident: recovered, can_check_again, or closed_without_recovery.
 	key, change string
 	// closed are the incidents of the key that closed since its last
-	// closing alert, and sent the severities that the destination got for
-	// the key in that time, lowest first.
-	closed keyRows
-	sent   []string
+	// closing alert, sent the severities that the destination got for the
+	// key in that time (lowest first), and announced the exact findings
+	// announced before closeKeys clears the key's announcement.
+	closed    keyRows
+	sent      []string
+	announced []string
 	// stillOpen, for the mmhotline destination's resolved-sos, are the
 	// incidents that keep the key open at a severity below sos.
 	stillOpen *keyRows
@@ -237,7 +239,7 @@ type keyClosing struct {
 // fresh. After resolved-sos the announced severity is the highest severity
 // still open. Whether a key closes is decided from indexed lookups, so an
 // alert that closes one of many incidents of a key costs the same as any.
-func (set IncidentSet) closeKeys(tx *sql.Tx, changed map[string]string, waiting map[string]bool, sosResolvesFirst bool, now time.Time) ([]keyClosing, error) {
+func (set IncidentSet) closeKeys(tx *sql.Tx, changed map[string]string, waiting map[string]bool, sosResolvesFirst, forgetAlertDestinations bool, now time.Time) ([]keyClosing, error) {
 	closings := []keyClosing{}
 	for _, key := range checksandalerts.Names(changed) {
 		if waiting[key] {
@@ -283,6 +285,11 @@ func (set IncidentSet) closeKeys(tx *sql.Tx, changed map[string]string, waiting 
 			_, e = tx.Exec(`INSERT INTO fleet_incident_keys(destination,alert_source,incident_key,alert_severities_sent,last_closing_alert_at,announced_alert_severity) VALUES(?,?,?,?,?,?)
  ON CONFLICT(destination,alert_source,incident_key) DO UPDATE SET alert_severities_sent=excluded.alert_severities_sent, last_closing_alert_at=excluded.last_closing_alert_at, announced_alert_severity=excluded.announced_alert_severity`, set.with(key, stillOpen.highest, now.UnixNano(), stillOpen.highest)...)
 		} else {
+			a, err := set.announcement(tx, key)
+			if err != nil {
+				return nil, err
+			}
+			c.announced = a.exactFindings
 			_, e = tx.Exec(`INSERT INTO fleet_incident_keys(destination,alert_source,incident_key,alert_severities_sent,last_closing_alert_at) VALUES(?,?,?,'',?)
  ON CONFLICT(destination,alert_source,incident_key) DO UPDATE SET alert_severities_sent='', last_closing_alert_at=excluded.last_closing_alert_at, announced_alert_severity='', announced_exact_findings='[]', next_update_due=0, next_reminder_due=0`, set.with(key, now.UnixNano())...)
 			if e == nil {
@@ -291,6 +298,12 @@ func (set IncidentSet) closeKeys(tx *sql.Tx, changed map[string]string, waiting 
 		}
 		if e != nil {
 			return nil, e
+		}
+		if forgetAlertDestinations {
+			if _, e = tx.Exec(`DELETE FROM incident_alert_destinations WHERE destination=? AND incident_id IN (
+ SELECT incident_id FROM fleet_incident_set WHERE `+inSet+` AND incident_key=? AND state=?)`, append([]any{set.Destination}, set.with(key, fleetIncidentClosed)...)...); e != nil {
+				return nil, e
+			}
 		}
 		if _, e = tx.Exec("UPDATE fleet_incident_set SET state=?, changed=? WHERE "+inSet+" AND incident_key=? AND state=?", append([]any{fleetIncidentResolved, now.UnixNano()}, set.with(key, fleetIncidentClosed)...)...); e != nil {
 			return nil, e
@@ -554,7 +567,7 @@ func queueWithIncidentSet(tx *sql.Tx, at int64, name string, dest checksandalert
 	if e != nil {
 		return e
 	}
-	closings, e := set.closeKeys(tx, changed, waiting, false, now)
+	closings, e := set.closeKeys(tx, changed, waiting, false, false, now)
 	if e != nil {
 		return e
 	}
@@ -1090,19 +1103,20 @@ func reconcileNodeIncidents(tx *sql.Tx, changes map[string]ReportedIncidents, hu
 	aside, coverage := map[string]string{}, []coverageChange{}
 	for _, reporter := range checksandalerts.Names(changes) {
 		r := changes[reporter]
-		rows, e := tx.Query("SELECT incident_id, opened, alert_severity FROM fleet_node_incidents WHERE reporter=?", reporter)
+		rows, e := tx.Query("SELECT incident_id, opened, alert_severity, exact_finding FROM fleet_node_incidents WHERE reporter=?", reporter)
 		if e != nil {
 			return nil, nil, e
 		}
 		type heldRow struct {
-			opened   int64
-			severity string
+			opened       int64
+			severity     string
+			exactFinding string
 		}
 		heldRows := map[string]heldRow{}
 		for rows.Next() {
 			var id string
 			var x heldRow
-			if e = rows.Scan(&id, &x.opened, &x.severity); e != nil {
+			if e = rows.Scan(&id, &x.opened, &x.severity, &x.exactFinding); e != nil {
 				_ = rows.Close() // This cursor only reads data; scan and iteration errors already determine the result.
 				return nil, nil, e
 			}
@@ -1119,6 +1133,11 @@ func reconcileNodeIncidents(tx *sql.Tx, changes map[string]ReportedIncidents, hu
 		for _, id := range checksandalerts.Names(heldRows) {
 			if _, shown := r.Incidents[id]; shown || !r.Forgotten && heldRows[id].opened >= r.Sent.UnixNano() {
 				continue
+			}
+			if !r.Forgotten {
+				if e = preservePendingExactFinding(tx, reporter, id, heldRows[id].exactFinding); e != nil {
+					return nil, nil, e
+				}
 			}
 			if _, e = tx.Exec("DELETE FROM fleet_node_incidents WHERE reporter=? AND incident_id=?", reporter, id); e != nil {
 				return nil, nil, e
@@ -1407,7 +1426,7 @@ func (set IncidentSet) reconcile(tx *sql.Tx, name string, destinations map[strin
 	if e = rows.Err(); e != nil {
 		return out, e
 	}
-	if out.closings, e = set.closeKeys(tx, changed, waiting, destinations[name].MMHotline() != nil, now); e != nil {
+	if out.closings, e = set.closeKeys(tx, changed, waiting, destinations[name].MMHotline() != nil, true, now); e != nil {
 		return out, e
 	}
 	// A set-aside direct send closes its key for the destination only when

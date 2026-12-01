@@ -67,11 +67,17 @@ def validate_inputs(inputs):
     return None
 
 def verify_destination(inputs, file_contents):
+    application_token = file_contents["application_token_file"]
+    if not is_pushover_key(application_token):
+        return (False, "the file that application_token_file names must hold one API token of a Pushover application, 30 letters and digits such as azGDORePK8gMaC0QOYAMyEEuzJnyUi, and nothing else")
+    user_or_group_key = file_contents["user_or_group_key_file"]
+    if not is_pushover_key(user_or_group_key):
+        return (False, "the file that user_or_group_key_file names must hold one Pushover user key or group key, 30 letters and digits such as uQiRzpo4DXghDmr9QzzfQu27cmVRsG, and nothing else")
     response = http_request(
         method = "POST",
         url = inputs.get("api_server_url", "https://api.pushover.net").removesuffix("/") + "/1/users/validate.json",
         headers = {"Content-Type": "application/x-www-form-urlencoded"},
-        body = "token=" + file_contents["application_token_file"] + "&user=" + file_contents["user_or_group_key_file"],
+        body = "token=" + application_token + "&user=" + user_or_group_key,
     )
     if response.error:
         return (False, "MMWatchdog could not connect to Pushover: " + response.error)

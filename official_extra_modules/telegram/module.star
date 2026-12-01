@@ -16,9 +16,12 @@ def validate_inputs(inputs):
     return None
 
 def verify_destination(inputs, file_contents):
+    bot_token = file_contents["bot_token_file"]
+    if not is_bot_token(bot_token):
+        return (False, "the file that bot_token_file names must hold one bot token, which looks like 123456789:AAE-x1y2z3, and nothing else")
     response = http_request(
         method = "POST",
-        url = inputs.get("bot_api_server_url", "https://api.telegram.org").removesuffix("/") + "/bot" + file_contents["bot_token_file"] + "/getChat",
+        url = inputs.get("bot_api_server_url", "https://api.telegram.org").removesuffix("/") + "/bot" + bot_token + "/getChat",
         headers = {"Content-Type": "application/json"},
         body = json.encode({"chat_id": inputs["chat_id"]}),
     )
@@ -28,7 +31,7 @@ def verify_destination(inputs, file_contents):
         return (False, "Telegram verification answered HTTP %d" % response.http_status_code)
     answer = telegram_said(response)
     if answer.get("ok") == False:
-        if response.http_status_code == 401 and answer.get("error_code") == 401 and description_of(answer) == "Unauthorized":
+        if (response.http_status_code == 401 and answer.get("error_code") == 401 and description_of(answer) == "Unauthorized") or (response.http_status_code == 404 and answer.get("error_code") == 404 and description_of(answer) == "Not Found"):
             return (False, "Telegram does not know this bot token; replace the content of bot_token_file")
         if response.http_status_code == 400 and answer.get("error_code") == 400 and description_of(answer) == "Bad Request: chat not found":
             return (False, "Telegram does not know this chat; correct chat_id and add the bot to the chat")

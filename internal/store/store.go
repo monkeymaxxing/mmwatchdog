@@ -541,7 +541,12 @@ func (s *Store) Save(snap incidents.Snapshot, events []checksandalerts.Event, ro
 		switch {
 		case !event.Notify:
 		case event.DeliverOnThisNode:
-			if e = QueueDirect(tx, event.At.UnixNano(), event, []checksandalerts.Event{event}, route.Destinations, QueuedBy{Role: StandaloneSender, Node: s.Node}); e != nil {
+			from := QueuedBy{Role: StandaloneSender, Node: s.Node, FleetIdentity: s.FleetIdentity}
+			if route.Joined {
+				from.Role = FallbackSender
+				from.DestinationsWhoseServiceKeepsIncidents = route.DestinationsWhoseServiceKeepsIncidents
+			}
+			if e = QueueDirect(tx, event.At.UnixNano(), event, []checksandalerts.Event{event}, route.Destinations, from); e != nil {
 				return e
 			}
 		case route.Hub:
@@ -659,6 +664,9 @@ func queueFallbackForExactFinding(tx *sql.Tx, at int64, name string, dest checks
 	case checksandalerts.Closes(message.Type):
 		// The hub closes what the destination took, or will take, of the
 		// incident.
+		if checksandalerts.HasExactFinding(message) {
+			return nil
+		}
 		var recorded bool
 		if e := tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM incidents_sent_without_the_hub WHERE destination=? AND incident_id=? AND exact_finding!='')
  OR EXISTS(SELECT 1 FROM outbox o, json_each(o.sent_without_the_hub,'$.members') m WHERE o.destination=? AND o.sent_without_the_hub!=''

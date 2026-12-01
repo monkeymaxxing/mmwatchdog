@@ -156,6 +156,9 @@ func (s *Store) SettleSetAsideFindings(setAside config.SetAsideFindings, destina
 	if e = applyCoverageChanges(tx, now.UnixNano(), changes, destinations, from, now); e != nil {
 		return e
 	}
+	if e = scheduleGroupedReminders(tx, destinations, now); e != nil {
+		return e
+	}
 	return tx.Commit()
 }
 
@@ -197,6 +200,9 @@ func applyCoverageChanges(tx *sql.Tx, at int64, changes []coverageChange, destin
 			}
 			if e == nil {
 				_, e = tx.Exec("DELETE FROM fleet_incident_set WHERE "+inSet+" AND reporter=? AND incident_id=?", set.with(c.reporter, c.incident)...)
+			}
+			if e == nil {
+				_, e = tx.Exec("DELETE FROM incident_alert_destinations WHERE incident_id=? AND destination=?", c.incident, name)
 			}
 			if e != nil {
 				return e
@@ -272,6 +278,10 @@ func (set IncidentSet) closeSetAside(tx *sql.Tx, at int64, name string, dest che
 func (set IncidentSet) startKeyOver(tx *sql.Tx, key string, now time.Time) error {
 	if _, e := tx.Exec(`INSERT INTO fleet_incident_keys(destination,alert_source,incident_key,alert_severities_sent,last_closing_alert_at) VALUES(?,?,?,'',?)
  ON CONFLICT(destination,alert_source,incident_key) DO UPDATE SET alert_severities_sent='', last_closing_alert_at=excluded.last_closing_alert_at, announced_alert_severity='', announced_exact_findings='[]', next_update_due=0, next_reminder_due=0`, set.with(key, now.UnixNano())...); e != nil {
+		return e
+	}
+	if _, e := tx.Exec(`DELETE FROM incident_alert_destinations WHERE destination=? AND incident_id IN (
+ SELECT incident_id FROM fleet_incident_set WHERE `+inSet+` AND incident_key=? AND state=?)`, append([]any{set.Destination}, set.with(key, fleetIncidentClosed)...)...); e != nil {
 		return e
 	}
 	if _, e := tx.Exec("UPDATE fleet_incident_set SET state=?, changed=? WHERE "+inSet+" AND incident_key=? AND state=?", append([]any{fleetIncidentResolved, now.UnixNano()}, set.with(key, fleetIncidentClosed)...)...); e != nil {

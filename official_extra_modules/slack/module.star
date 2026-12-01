@@ -15,6 +15,8 @@ THREE_BACKTICKS = "```"
 
 def verify_destination(inputs, file_contents):
     webhook_url = file_contents["webhook_url_file"]
+    if not is_web_address(webhook_url):
+        return (False, "the file that webhook_url_file names must hold one web address that starts with https:// or http://, and nothing else")
     host = webhook_url.partition("://")[2].partition("/")[0].partition("?")[0].partition("#")[0].lower()
     # Other services accept Slack's message format but may post malformed
     # requests. Only Slack itself gets the non-JSON verification body.

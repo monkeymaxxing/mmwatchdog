@@ -401,6 +401,9 @@ func TestThePendingChangesGoOutBeforeTheClosingAlert(t *testing.T) {
 	if !slices.Equal(got[0].Nodes, []string{"app-2"}) || !slices.Equal(got[0].RecoveredNodes, []string{"app-1"}) {
 		t.Fatal("the update", got[0].Nodes, got[0].RecoveredNodes)
 	}
+	if len(got[0].NodesByExactFinding) != 1 || got[0].NodesByExactFinding[0].ExactFinding != versionA || strings.Contains(got[0].Body, "new: ") {
+		t.Fatalf("the pre-closing update lost its exact finding or mislabeled it new: %+v\n%s", got[0].NodesByExactFinding, got[0].Body)
+	}
 	if !strings.HasSuffix(got[1].Title, "is ok on every node again") {
 		t.Fatal("the closing alert", got[1].Title)
 	}
@@ -670,4 +673,397 @@ func TestAReopeningGoesThroughTheSameRules(t *testing.T) {
 	if got[0].Node != "app-2" || got[0].ExactFinding != versionA {
 		t.Fatal(got[0].Node, got[0].ExactFinding)
 	}
+}
+
+// Closing a grouped exact-finding key that still has pending added/changed
+// nodes preserves the exact findings and announced list in the pre-closing
+// update (across alert, report, and deferred-closing paths) and leaves
+// alert_severities_sent clear so a subsequent lower-severity incident never
+// emits resolved-sos.
+func TestClosingGroupedKeyWithPendingNodesPreservesExactFindingAndClearsSeverities(t *testing.T) {
+	t.Parallel()
+	t.Run("alert path and subsequent lower severity", func(t *testing.T) {
+		t.Parallel()
+		h := newGroupingHub(t, map[string]checksandalerts.Destination{"hotline": hotline()})
+		h.arrive(tenOFive, h.alert("app-1", "failed", "sos", versionA, 0, tenOFive))
+		h.arrive(tenOFive.Add(time.Minute), h.alert("app-2", "failed", "sos", versionA, 0, tenOFive.Add(time.Minute)))
+		expectKinds(t, h.take("hotline"), "failed sos")
+		h.arrive(tenOFive.Add(10*time.Minute), h.alert("app-1", "recovered", "sos", versionA, 0, tenOFive.Add(10*time.Minute)))
+		expectKinds(t, h.take("hotline"))
+		h.arrive(tenOFive.Add(20*time.Minute), h.alert("app-2", "recovered", "sos", versionA, 0, tenOFive.Add(20*time.Minute)))
+		got := h.take("hotline")
+		expectKinds(t, got, "finding_nodes_changed sos", "recovered resolved-sos")
+		if got[0].MMHotlineAlert == nil || !strings.Contains(got[0].MMHotlineAlert.Message, versionA) || strings.Contains(got[0].MMHotlineAlert.Message, "new: ") {
+			t.Fatalf("pre-closing update lost exact finding or marked it new: %+v", got[0].MMHotlineAlert)
+		}
+		var sent string
+		if e := h.s.DB.QueryRow("SELECT alert_severities_sent FROM fleet_incident_keys WHERE destination='hotline' AND incident_key=?", readableFlaw).Scan(&sent); e != nil || sent != "" {
+			t.Fatalf("closed key retained alert_severities_sent=%q (err=%v)", sent, e)
+		}
+		// A later warn incident on the same key must resolve as resolved-warn, never resolved-sos.
+		h.arrive(tenOFive.Add(time.Hour), h.alert("app-3", "failed", "warn", versionA, 0, tenOFive.Add(time.Hour)))
+		h.arrive(tenOFive.Add(time.Hour+10*time.Minute), h.alert("app-3", "recovered", "warn", versionA, 0, tenOFive.Add(time.Hour+10*time.Minute)))
+		expectKinds(t, h.take("hotline"), "failed warn", "recovered resolved-warn")
+	})
+
+	t.Run("report path", func(t *testing.T) {
+		t.Parallel()
+		h := newGroupingHub(t, map[string]checksandalerts.Destination{"chat": chatTaking("https://chat.example.com", "warn", "sos")})
+		h.arrive(tenOFive, h.alert("app-1", "failed", "warn", versionA, 0, tenOFive))
+		h.arrive(tenOFive.Add(time.Minute), h.alert("app-2", "failed", "warn", versionA, 0, tenOFive.Add(time.Minute)))
+		expectKinds(t, h.take("chat"), "failed warn")
+		later := tenOFive.Add(30 * time.Minute)
+		h.report(later, map[string]store.ReportedIncidents{
+			"app-1": {Sent: later},
+			"app-2": {Sent: later},
+		})
+		got := h.take("chat")
+		expectKinds(t, got, "finding_nodes_changed warn", "recovered warn")
+		if len(got[0].NodesByExactFinding) != 1 || got[0].NodesByExactFinding[0].ExactFinding != versionA || strings.Contains(got[0].Body, "new: ") {
+			t.Fatalf("report pre-closing update lost exact finding or marked it new: %+v\n%s", got[0].NodesByExactFinding, got[0].Body)
+		}
+		var sent string
+		if e := h.s.DB.QueryRow("SELECT alert_severities_sent FROM fleet_incident_keys WHERE destination='chat' AND incident_key=?", readableFlaw).Scan(&sent); e != nil || sent != "" {
+			t.Fatalf("closed key retained alert_severities_sent=%q (err=%v)", sent, e)
+		}
+	})
+
+	t.Run("deferred closing while awaiting first reports", func(t *testing.T) {
+		t.Parallel()
+		h := newGroupingHub(t, map[string]checksandalerts.Destination{"chat": chatTaking("https://chat.example.com", "warn", "sos")})
+		h.arrive(tenOFive, h.alert("app-1", "failed", "warn", versionA, 0, tenOFive))
+		h.arrive(tenOFive.Add(time.Minute), h.alert("app-2", "failed", "warn", versionA, 0, tenOFive.Add(time.Minute)))
+		expectKinds(t, h.take("chat"), "failed warn")
+		// Both incidents close while awaitingReports holds key closure until a later transaction.
+		t1 := tenOFive.Add(20 * time.Minute)
+		if e := h.s.ReconcileIncidentSets(map[string]store.ReportedIncidents{"app-1": {Sent: t1}, "app-2": {Sent: t1}}, h.destinations, true, t1); e != nil {
+			t.Fatal(e)
+		}
+		expectKinds(t, h.take("chat"))
+		t2 := tenOFive.Add(25 * time.Minute)
+		if e := h.s.ReconcileIncidentSets(map[string]store.ReportedIncidents{"app-1": {Sent: t2}}, h.destinations, false, t2); e != nil {
+			t.Fatal(e)
+		}
+		got := h.take("chat")
+		expectKinds(t, got, "finding_nodes_changed warn", "recovered warn")
+		if len(got[0].NodesByExactFinding) != 1 || got[0].NodesByExactFinding[0].ExactFinding != versionA || strings.Contains(got[0].Body, "new: ") {
+			t.Fatalf("deferred pre-closing update lost exact finding or marked it new: %+v\n%s", got[0].NodesByExactFinding, got[0].Body)
+		}
+		var sent string
+		if e := h.s.DB.QueryRow("SELECT alert_severities_sent FROM fleet_incident_keys WHERE destination='chat' AND incident_key=?", readableFlaw).Scan(&sent); e != nil || sent != "" {
+			t.Fatalf("closed key retained alert_severities_sent=%q (err=%v)", sent, e)
+		}
+	})
+
+	t.Run("closing alert carries newer exact finding sequence", func(t *testing.T) {
+		t.Parallel()
+		h := newGroupingHub(t, map[string]checksandalerts.Destination{"chat": chatTaking("https://chat.example.com", "warn", "sos")})
+		h.arrive(tenOFive, h.alert("app-1", "failed", "warn", versionA, 1, tenOFive))
+		h.arrive(tenOFive.Add(time.Minute), h.alert("app-2", "failed", "warn", versionA, 1, tenOFive.Add(time.Minute)))
+		expectKinds(t, h.take("chat"), "failed warn")
+		h.arrive(tenOFive.Add(10*time.Minute), h.alert("app-1", "recovered", "warn", versionA, 1, tenOFive.Add(10*time.Minute)))
+		expectKinds(t, h.take("chat"))
+		// Closing alert on the last pending node carries newer exact finding versionB (seq 2 > stored seq 1).
+		h.arrive(tenOFive.Add(20*time.Minute), h.alert("app-2", "recovered", "warn", versionB, 2, tenOFive.Add(20*time.Minute)))
+		got := h.take("chat")
+		expectKinds(t, got, "finding_nodes_changed warn", "recovered warn")
+		if len(got[0].NodesByExactFinding) != 1 || got[0].NodesByExactFinding[0].ExactFinding != versionB {
+			t.Fatalf("pre-closing update used obsolete exact finding: %+v\n%s", got[0].NodesByExactFinding, got[0].Body)
+		}
+		var sent string
+		if e := h.s.DB.QueryRow("SELECT alert_severities_sent FROM fleet_incident_keys WHERE destination='chat' AND incident_key=?", readableFlaw).Scan(&sent); e != nil || sent != "" {
+			t.Fatalf("closed key retained alert_severities_sent=%q (err=%v)", sent, e)
+		}
+	})
+}
+
+// A joined node's fallback never sends a direct closing alert for an incident
+// with an exact finding to a chat or email destination, in either the outbox
+// or memory-delivery paths — including when the failure opened through the hub
+// or was set aside there — while non-exact-finding closings still go out.
+func TestJoinedFallbackSuppressesExactFindingClosingsInOutboxAndMemory(t *testing.T) {
+	t.Parallel()
+	s, e := store.OpenStore(filepath.Join(t.TempDir(), "state"), config.DefaultStorageLimits)
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer s.Close()
+	s.FleetIdentity = groupingFleet
+	s.RetentionNow = func() time.Time { return tenOFive }
+	destinations := map[string]checksandalerts.Destination{
+		"chat": chatTaking("https://chat.example.com", "warn", "sos"),
+	}
+	exactRecovered := checksandalerts.Event{
+		ID: "rec-exact", Incident: "inc-exact", Node: "app-1",
+		CheckGroup: "packages", Check: "flaws", Finding: flaw,
+		Type: "recovered", AlertSeverity: "warn", AlertSeveritiesSentForIncident: []string{"warn"},
+		ExactFinding: versionA, ExactFindingSequence: 1, At: tenOFive, Notify: true,
+	}
+	exactRecovered.WriteAlertTexts([]checksandalerts.Event{exactRecovered}, "")
+	plainRecovered := checksandalerts.Event{
+		ID: "rec-plain", Incident: "inc-plain", Node: "app-1",
+		CheckGroup: "app", Check: "http",
+		Type: "recovered", AlertSeverity: "warn", AlertSeveritiesSentForIncident: []string{"warn"},
+		At: tenOFive, Notify: true,
+	}
+	plainRecovered.WriteAlertTexts([]checksandalerts.Event{plainRecovered}, "")
+
+	fromFallback := store.QueuedBy{Role: store.FallbackSender, Node: "app-1", FleetIdentity: groupingFleet}
+	tx, e := s.DB.Begin()
+	if e != nil {
+		t.Fatal(e)
+	}
+	if e = store.QueueDirect(tx, tenOFive.UnixNano(), exactRecovered, []checksandalerts.Event{exactRecovered}, destinations, fromFallback); e != nil {
+		tx.Rollback()
+		t.Fatal(e)
+	}
+	if e = store.QueueDirect(tx, tenOFive.UnixNano(), plainRecovered, []checksandalerts.Event{plainRecovered}, destinations, fromFallback); e != nil {
+		tx.Rollback()
+		t.Fatal(e)
+	}
+	if e = tx.Commit(); e != nil {
+		t.Fatal(e)
+	}
+	pending, e := s.Pending()
+	if e != nil {
+		t.Fatal(e)
+	}
+	if len(pending) != 1 || pending[0].Event.ID != "rec-plain" {
+		t.Fatalf("fallback outbox queued %+v, want only rec-plain", pending)
+	}
+
+	// Memory delivery path mirrors the outbox: suppresses fallback exact-finding
+	// closing, keeps fallback plain closing and standalone exact-finding closing.
+	if got := s.DeliveriesFromMemory(exactRecovered, destinations, fromFallback); len(got) != 0 {
+		t.Fatalf("memory fallback queued exact-finding closing: %+v", got)
+	}
+	if got := s.DeliveriesFromMemory(plainRecovered, destinations, fromFallback); len(got) != 1 {
+		t.Fatalf("memory fallback dropped plain closing: %+v", got)
+	}
+	fromStandalone := store.QueuedBy{Role: store.StandaloneSender, Node: "app-1"}
+	if got := s.DeliveriesFromMemory(exactRecovered, destinations, fromStandalone); len(got) != 1 {
+		t.Fatalf("standalone memory delivery dropped exact-finding closing: %+v", got)
+	}
+}
+
+// A joined node's local destination-health notice (DeliverOnThisNode) routes
+// through the node alert source on MMHotline and describes itself as sent
+// directly by the node without falsely blaming hub unreachability.
+func TestJoinedLocalNoticeUsesNodeMMHotlineSourceAndText(t *testing.T) {
+	t.Parallel()
+	s, e := store.OpenStore(filepath.Join(t.TempDir(), "state"), config.DefaultStorageLimits)
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer s.Close()
+	s.FleetIdentity = groupingFleet
+	s.RetentionNow = func() time.Time { return tenOFive }
+	hotlineDest := hotline()
+	hotlineDest.Inputs.(*checksandalerts.MMHotlineDestination).AlertSourceForNodesSendingWithoutTheHub = &checksandalerts.MMHotlineAlertSource{
+		URL:               "https://hotline-node.example.com",
+		AlertSourceID:     "node-source-1",
+		SigningSecretFile: "/etc/mmwatchdog/hotline-node",
+	}
+	destinations := map[string]checksandalerts.Destination{"hotline": hotlineDest}
+	recipients := []string{"hotline"}
+	notice := checksandalerts.Event{
+		ID: "health-notice-1", Type: "notice", AlertSeverity: "warn", At: tenOFive,
+		Message: "Destination chat is failing.", Body: "Destination chat has been failing for 10 minutes.",
+		Notify: true, DeliverOnThisNode: true, SendAlertsOnlyToDestinations: &recipients,
+	}
+	if e = s.Save(incidents.FreshSnapshot(), []checksandalerts.Event{notice}, store.AlertRoute{Destinations: destinations, Joined: true}); e != nil {
+		t.Fatal(e)
+	}
+	pending, e := s.Pending()
+	if e != nil || len(pending) != 1 {
+		t.Fatalf("pending=%+v err=%v", pending, e)
+	}
+	got := pending[0].Event
+	if got.MMHotlineAlertSource != "node-source-1" {
+		t.Fatalf("MMHotlineAlertSource=%q, want node-source-1", got.MMHotlineAlertSource)
+	}
+	if got.MMHotlineAlert == nil || !strings.HasSuffix(got.MMHotlineAlert.Message, "Sent directly by the MMWatchdog node "+s.Node+".") {
+		t.Fatalf("unexpected SentBy text: %+v", got.MMHotlineAlert)
+	}
+	if strings.Contains(got.MMHotlineAlert.Message, "fleet hub did not accept") {
+		t.Fatalf("local notice falsely blamed hub: %q", got.MMHotlineAlert.Message)
+	}
+}
+
+// A healthy report arriving before a recovery alert must neither emit a false
+// ungrouped recovery for a set-aside finding nor emit a duplicate closing
+// after a maintenance window where two reports already closed and removed the
+// resolved set row.
+func TestReportBeforeRecoveryDoesNotEmitFalseOrDuplicateGroupedClosing(t *testing.T) {
+	t.Parallel()
+	t.Run("set-aside finding cleared by report before recovery alert", func(t *testing.T) {
+		t.Parallel()
+		h := newGroupingHub(t, map[string]checksandalerts.Destination{"chat": chatTaking("https://chat.example.com", "warn", "sos")})
+		entries := config.SetAsideFindings{{Check: "packages/flaws", Finding: flaw, ExactFinding: versionA, Reason: "mitigated by firewall"}}
+		if e := h.s.SettleSetAsideFindings(entries, h.destinations, tenOFive); e != nil {
+			t.Fatal(e)
+		}
+		h.arrive(tenOFive, h.alert("app-1", "failed", "warn", versionA, 0, tenOFive))
+		expectKinds(t, h.take("chat"))
+		// Healthy report clears fleet_node_incidents before the recovery alert arrives.
+		r1 := tenOFive.Add(10 * time.Minute)
+		h.report(r1, map[string]store.ReportedIncidents{"app-1": {Sent: r1}})
+		expectKinds(t, h.take("chat"))
+		h.arrive(r1.Add(time.Minute), h.alert("app-1", "recovered", "warn", versionA, 0, r1.Add(time.Minute)))
+		expectKinds(t, h.take("chat"))
+	})
+
+	t.Run("post-maintenance recovery after two reports", func(t *testing.T) {
+		t.Parallel()
+		h := newGroupingHub(t, map[string]checksandalerts.Destination{"chat": chatTaking("https://chat.example.com", "warn", "sos")})
+		h.arrive(tenOFive, h.alert("app-1", "failed", "warn", versionA, 0, tenOFive))
+		expectKinds(t, h.take("chat"), "failed warn")
+		// Report 1 closes the key and sends the one closing alert.
+		r1 := tenOFive.Add(10 * time.Minute)
+		h.report(r1, map[string]store.ReportedIncidents{"app-1": {Sent: r1}})
+		expectKinds(t, h.take("chat"), "recovered warn")
+		// Report 2 removes the resolved row from fleet_incident_set.
+		r2 := tenOFive.Add(15 * time.Minute)
+		h.report(r2, map[string]store.ReportedIncidents{"app-1": {Sent: r2}})
+		expectKinds(t, h.take("chat"))
+		// Maintenance ends and the node sends its held recovery alert: no duplicate closing.
+		h.arrive(r2.Add(time.Minute), h.alert("app-1", "recovered", "warn", versionA, 0, r2.Add(time.Minute)))
+		expectKinds(t, h.take("chat"))
+	})
+
+	t.Run("opened then set aside then cleared by report before recovery alert", func(t *testing.T) {
+		t.Parallel()
+		h := newGroupingHub(t, map[string]checksandalerts.Destination{"chat": chatTaking("https://chat.example.com", "warn", "sos")})
+		h.arrive(tenOFive, h.alert("app-1", "failed", "warn", versionA, 0, tenOFive))
+		expectKinds(t, h.take("chat"), "failed warn")
+		entries := config.SetAsideFindings{{Check: "packages/flaws", Finding: flaw, ExactFinding: versionA, Reason: "accepted risk"}}
+		if e := h.s.SettleSetAsideFindings(entries, h.destinations, tenOFive.Add(5*time.Minute)); e != nil {
+			t.Fatal(e)
+		}
+		expectKinds(t, h.take("chat"), "closed_without_recovery warn")
+		r1 := tenOFive.Add(10 * time.Minute)
+		h.report(r1, map[string]store.ReportedIncidents{"app-1": {Sent: r1}})
+		expectKinds(t, h.take("chat"))
+		h.arrive(r1.Add(time.Minute), h.alert("app-1", "recovered", "warn", versionA, 0, r1.Add(time.Minute)))
+		expectKinds(t, h.take("chat"))
+	})
+}
+
+// A chat destination that received an ungrouped warn opening, was narrowed to
+// sos before an exact finding arrived for the incident, still receives the
+// incident's recovery once (and no duplicate afterwards).
+func TestNarrowedChatStillReceivesRecoveryWhenExactFindingArrivesLater(t *testing.T) {
+	t.Parallel()
+	h := newGroupingHub(t, map[string]checksandalerts.Destination{
+		"chat":  chatTaking("https://chat.example.com", "warn", "sos"),
+		"other": chatTaking("https://other.example.com", "warn", "sos"),
+	})
+	// Open without an exact finding: ungrouped opening goes to chat and other.
+	h.arrive(tenOFive, h.alert("app-1", "failed", "warn", "", 0, tenOFive))
+	expectKinds(t, h.take("chat"), "failed warn")
+	expectKinds(t, h.take("other"), "failed warn")
+
+	// Narrow chat to sos before an exact finding arrives while still warn.
+	h.destinations["chat"] = chatTaking("https://chat.example.com", "sos")
+	h.arrive(tenOFive.Add(5*time.Minute), h.alert("app-1", checksandalerts.ExactFindingChanged, "warn", versionA, 1, tenOFive.Add(5*time.Minute)))
+	expectKinds(t, h.take("chat"))
+	expectKinds(t, h.take("other"), "exact_finding_changed warn")
+
+	// Recovery carries the exact finding: chat still gets its recovery, and other closes normally.
+	h.arrive(tenOFive.Add(10*time.Minute), h.alert("app-1", "recovered", "warn", versionA, 1, tenOFive.Add(10*time.Minute)))
+	expectKinds(t, h.take("chat"), "recovered warn")
+	expectKinds(t, h.take("other"), "recovered warn")
+
+	// A duplicate recovery does not send again to chat (opening record was consumed).
+	dup := h.alert("app-1", "recovered", "warn", versionA, 1, tenOFive.Add(11*time.Minute))
+	h.arrive(tenOFive.Add(11*time.Minute), dup)
+	expectKinds(t, h.take("chat"))
+}
+
+// Narrowing a destination's alert_severities to sos stops warn reminders for
+// open grouped keys routed by severity, while still honoring explicit
+// send_alerts_only_to_destinations.
+func TestGroupedReminderHonorsNarrowedDestinationRouting(t *testing.T) {
+	t.Parallel()
+	chat := chatTaking("https://chat.example.com", "warn", "sos")
+	chat.RemindEvery = "4h"
+	h := newGroupingHub(t, map[string]checksandalerts.Destination{"chat": chat})
+
+	// Key 1: warn incident routed by severity.
+	h.arrive(tenOFive, h.alert("app-1", "failed", "warn", versionA, 0, tenOFive))
+	// Key 2: warn incident explicitly routed to chat.
+	explicit := h.alert("app-2", "failed", "warn", versionB, 0, tenOFive)
+	explicit.Finding = "CVE-2026-999999 curl"
+	onlyChat := []string{"chat"}
+	explicit.SendAlertsOnlyToDestinations = &onlyChat
+	explicit.FleetIncidentKey = checksandalerts.ScopeFleetIncidentKey(checksandalerts.FleetIncidentKey(checksandalerts.ReadableFleetIncidentKey(explicit, "failed", "")), "app-2", groupingFleet)
+	explicit.WriteAlertTexts([]checksandalerts.Event{explicit}, "")
+	h.arrive(tenOFive, explicit)
+	expectKinds(t, h.take("chat"), "failed warn", "failed warn")
+
+	// Reload narrows chat to sos only.
+	narrowed := chat
+	narrowed.AlertSeverities = []string{"sos"}
+	h.destinations["chat"] = narrowed
+
+	h.tick(tenOFive.Add(4 * time.Hour))
+	got := h.take("chat")
+	expectKinds(t, got, "reminder warn")
+	if got[0].Finding != "CVE-2026-999999 curl" {
+		t.Fatalf("narrowed destination reminded of %q instead of only explicit finding", got[0].Finding)
+	}
+}
+
+// Enabling remind_every on reload (never -> 4h) initializes next_reminder_due
+// for already-announced open grouped keys so persistent incidents start
+// reminding.
+func TestEnablingRemindEverySchedulesRemindersForAlreadyOpenGroupedKeys(t *testing.T) {
+	t.Parallel()
+	chat := chatTaking("https://chat.example.com", "warn", "sos")
+	h := newGroupingHub(t, map[string]checksandalerts.Destination{"chat": chat})
+	h.arrive(tenOFive, h.alert("app-1", "failed", "warn", versionA, 0, tenOFive))
+	expectKinds(t, h.take("chat"), "failed warn")
+
+	// Reload enables remind_every: 24h on chat.
+	reloadedAt := tenOFive.Add(30 * time.Minute)
+	chat.RemindEvery = "24h"
+	h.destinations["chat"] = chat
+	if e := h.s.SettleSetAsideFindings(nil, h.destinations, reloadedAt); e != nil {
+		t.Fatal(e)
+	}
+	h.tick(reloadedAt.Add(3 * time.Hour))
+	expectKinds(t, h.take("chat"))
+
+	// Shortening remind_every from 24h to 5m moves next_reminder_due forward promptly.
+	shortenedAt := reloadedAt.Add(4 * time.Hour)
+	chat.RemindEvery = "5m"
+	h.destinations["chat"] = chat
+	if e := h.s.SettleSetAsideFindings(nil, h.destinations, shortenedAt); e != nil {
+		t.Fatal(e)
+	}
+	h.tick(shortenedAt.Add(4 * time.Minute))
+	expectKinds(t, h.take("chat"))
+	h.tick(shortenedAt.Add(5 * time.Minute))
+	expectKinds(t, h.take("chat"), "reminder warn")
+}
+
+// Closing an earlier destination in QueueDirect's destination loop must not
+// delete incident_alert_destinations mid-loop and let a later destination fall
+// back to severity routing and receive a recovery for a failure it never got.
+func TestClosingEarlierDestinationDoesNotLeakRecoveryToLaterDestination(t *testing.T) {
+	t.Parallel()
+	h := newGroupingHub(t, map[string]checksandalerts.Destination{
+		"a-hotline": hotline(),
+		"z-chat":    chatTaking("https://chat.example.com", "sos"),
+	})
+	// Failure without exact finding goes only to a-hotline, not z-chat.
+	h.arrive(tenOFive, h.alert("app-1", "failed", "warn", "", 0, tenOFive))
+	expectKinds(t, h.take("a-hotline"), "failed warn")
+	expectKinds(t, h.take("z-chat"))
+
+	// Broaden z-chat to warn before recovery arrives.
+	h.destinations["z-chat"] = chatTaking("https://chat.example.com", "warn", "sos")
+	h.arrive(tenOFive.Add(10*time.Minute), h.alert("app-1", "recovered", "warn", "", 0, tenOFive.Add(10*time.Minute)))
+	expectKinds(t, h.take("a-hotline"), "recovered resolved-warn")
+	expectKinds(t, h.take("z-chat"))
 }

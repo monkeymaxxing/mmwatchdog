@@ -111,7 +111,7 @@ func QueueMMHotline(tx *sql.Tx, at int64, name string, dest checksandalerts.Dest
 	if e != nil {
 		return e
 	}
-	closings, e := set.closeKeys(tx, changed, waiting, true, now)
+	closings, e := set.closeKeys(tx, changed, waiting, true, false, now)
 	if e != nil {
 		return e
 	}
@@ -527,7 +527,11 @@ func MMHotlineNotice(message checksandalerts.Event, from QueuedBy) checksandaler
 	if message.Title == "" {
 		message.WriteAlertTexts([]checksandalerts.Event{message}, from.hub())
 	}
-	return MMHotlineEvent(message, message.ID, "", severity, message.Title, []string{message.Body, from.SentBy()})
+	sentBy := from.SentBy()
+	if message.DeliverOnThisNode && from.Role == FallbackSender {
+		sentBy = "Sent directly by the MMWatchdog node " + from.Node + "."
+	}
+	return MMHotlineEvent(message, message.ID, "", severity, message.Title, []string{message.Body, sentBy})
 }
 
 // mmhotlineResolution is the one alert that resolves a key once no node has

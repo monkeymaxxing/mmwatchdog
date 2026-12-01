@@ -3,6 +3,7 @@ package daemon
 import (
 	"context"
 	"encoding/json"
+	"encoding/pem"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -10,6 +11,7 @@ import (
 	"os/user"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -692,8 +694,8 @@ def verify_destination(inputs, file_contents):
 				t.Fatal(err)
 			}
 			result, err := d.reload()
-			if err != nil || len(result.NewOrChangedDestinations) != 0 || len(result.DestinationVerifications) != 0 || outboxCount(t, d, "chat") != 1 {
-				t.Fatal("certificate rotation changed delivery identity or cancelled queued alerts", result, err)
+			if err != nil || !slices.Equal(result.NewOrChangedDestinations, []string{"chat"}) || outboxCount(t, d, "chat") != 1 {
+				t.Fatal("certificate rotation must preserve queued alerts while flagging reload verification", result, err)
 			}
 		})
 	}
@@ -786,5 +788,387 @@ func TestPublicDestinationJSONNames(t *testing.T) {
 				t.Fatal(string(encoded))
 			}
 		})
+	}
+}
+
+func postReload(t *testing.T, d *Daemon) ReloadResult {
+	t.Helper()
+	api := httptest.NewServer(d.routes())
+	defer api.Close()
+	response, err := api.Client().Post(api.URL+"/reload", "application/json", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer response.Body.Close()
+	var result ReloadResult
+	if err := json.NewDecoder(response.Body).Decode(&result); err != nil {
+		t.Fatal(err)
+	}
+	if !result.Reloaded {
+		t.Fatalf("reload failed: %+v", result)
+	}
+	return result
+}
+
+// Reload runs quiet verification when email credentials, sender, or TLS/CA
+// settings change, and when webhook TLS/CA settings change, while preserving
+// queued alerts (SameDestination unchanged). Webhook bearer token and
+// MMHotline signing secret rotations do not trigger quiet verification.
+func TestReloadVerifiesChangedEmailAndWebhookVerificationInputs(t *testing.T) {
+	t.Parallel()
+	t.Run("email password and from", func(t *testing.T) {
+		t.Parallel()
+		server := &fakeMailServer{
+			implicitTLS:  true,
+			loginMethods: "PLAIN",
+			username:     "alerts",
+			password:     "good-secret",
+			refuses:      map[string]string{"MAIL FROM:<rejected@example.com>": "550 sender rejected"},
+		}
+		address := server.start(t)
+		path, c := daemonConfig(t)
+		passwordFile := filepath.Join(path, "smtp-pass")
+		if err := os.WriteFile(passwordFile, []byte("good-secret"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		c.Alerts.Destinations = map[string]checksandalerts.Destination{
+			"mail": {
+				RemindEvery:     "never",
+				AlertSeverities: testhelpers.AllSeverities,
+				Inputs: &checksandalerts.Email{
+					SMTPServer:             address,
+					SMTPConnectionSecurity: checksandalerts.SMTPImplicitTLS,
+					From:                   "mmwatchdog@example.com",
+					To:                     []string{"ops@example.com"},
+					LoginUser:              "alerts",
+					LoginPasswordFile:      passwordFile,
+				},
+			},
+		}
+		writeConfig(t, path, c)
+		d, err := NewDaemon(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer d.Close()
+		d.mu.Lock()
+		err = d.record([]checksandalerts.Event{{ID: incidents.ID(), Type: "notice", AlertSeverity: "warn", At: d.now(), Message: "queued", Notify: true}})
+		d.mu.Unlock()
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		// Rotating SMTP password to a broken value triggers quiet verification (which fails) without cancelling the outbox.
+		if err := os.WriteFile(passwordFile, []byte("wrong-secret"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		result := postReload(t, d)
+		if !slices.Equal(result.NewOrChangedDestinations, []string{"mail"}) || len(result.DestinationVerifications) != 1 || result.DestinationVerifications[0].AcceptsAddressAndCredential || outboxCount(t, d, "mail") != 1 {
+			t.Fatalf("bad password reload: result=%+v outbox=%d", result, outboxCount(t, d, "mail"))
+		}
+
+		// Fixing the password triggers quiet verification (which passes) and preserves the outbox.
+		if err := os.WriteFile(passwordFile, []byte("good-secret"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		result = postReload(t, d)
+		if len(result.DestinationVerifications) != 1 || !result.DestinationVerifications[0].AcceptsAddressAndCredential || outboxCount(t, d, "mail") != 1 {
+			t.Fatalf("fixed password reload: result=%+v outbox=%d", result, outboxCount(t, d, "mail"))
+		}
+
+		// Changing From to a rejected sender triggers quiet verification (which fails) and preserves the outbox.
+		mailDest := c.Alerts.Destinations["mail"]
+		mailDest.Inputs.(*checksandalerts.Email).From = "rejected@example.com"
+		c.Alerts.Destinations["mail"] = mailDest
+		writeConfig(t, path, c)
+		result = postReload(t, d)
+		if len(result.DestinationVerifications) != 1 || result.DestinationVerifications[0].AcceptsAddressAndCredential || outboxCount(t, d, "mail") != 1 {
+			t.Fatalf("rejected from reload: result=%+v outbox=%d", result, outboxCount(t, d, "mail"))
+		}
+	})
+
+	t.Run("webhook CA content triggers verification while bearer token does not", func(t *testing.T) {
+		t.Parallel()
+		server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(http.StatusOK)
+		}))
+		defer server.Close()
+		path, c := daemonConfig(t)
+		caFile := filepath.Join(path, "ca.pem")
+		serverPEM := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: server.Certificate().Raw})
+		if err := os.WriteFile(caFile, serverPEM, 0600); err != nil {
+			t.Fatal(err)
+		}
+		wrongCA, _ := testhelpers.TestCertificate(t, t.TempDir())
+		wrongCAPEM, err := os.ReadFile(wrongCA)
+		if err != nil {
+			t.Fatal(err)
+		}
+		tokenFile := filepath.Join(path, "token")
+		if err := os.WriteFile(tokenFile, []byte("first-bearer-token"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		c.Alerts.Destinations = map[string]checksandalerts.Destination{
+			"hook": {
+				RemindEvery:     "never",
+				AlertSeverities: testhelpers.AllSeverities,
+				Inputs: &checksandalerts.Webhook{
+					URL:                             server.URL,
+					TrustedCertificateAuthorityFile: caFile,
+					BearerTokenFile:                 tokenFile,
+				},
+			},
+		}
+		writeConfig(t, path, c)
+		d, err := NewDaemon(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer d.Close()
+		d.mu.Lock()
+		err = d.record([]checksandalerts.Event{{ID: incidents.ID(), Type: "notice", AlertSeverity: "warn", At: d.now(), Message: "queued", Notify: true}})
+		d.mu.Unlock()
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		// Rotating bearer token does not trigger webhook quiet verification.
+		if err := os.WriteFile(tokenFile, []byte("second-bearer-token"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		result := postReload(t, d)
+		if len(result.NewOrChangedDestinations) != 0 || len(result.DestinationVerifications) != 0 || outboxCount(t, d, "hook") != 1 {
+			t.Fatalf("bearer token rotation should not verify webhook: result=%+v outbox=%d", result, outboxCount(t, d, "hook"))
+		}
+
+		// Rotating CA content to an untrusted CA triggers verification (which fails) without cancelling the outbox.
+		if err := os.WriteFile(caFile, wrongCAPEM, 0600); err != nil {
+			t.Fatal(err)
+		}
+		result = postReload(t, d)
+		if !slices.Equal(result.NewOrChangedDestinations, []string{"hook"}) || len(result.DestinationVerifications) != 1 || result.DestinationVerifications[0].AcceptsAddressAndCredential || outboxCount(t, d, "hook") != 1 {
+			t.Fatalf("wrong CA reload: result=%+v outbox=%d", result, outboxCount(t, d, "hook"))
+		}
+
+		// Restoring the trusted CA triggers verification (which passes) without cancelling the outbox.
+		if err := os.WriteFile(caFile, serverPEM, 0600); err != nil {
+			t.Fatal(err)
+		}
+		result = postReload(t, d)
+		if len(result.DestinationVerifications) != 1 || !result.DestinationVerifications[0].AcceptsAddressAndCredential || outboxCount(t, d, "hook") != 1 {
+			t.Fatalf("trusted CA reload: result=%+v outbox=%d", result, outboxCount(t, d, "hook"))
+		}
+
+		// Changing time_limit_per_delivery_attempt triggers reload verification without cancelling the outbox.
+		hookDest := c.Alerts.Destinations["hook"]
+		hookDest.TimeLimitPerDeliveryAttempt = "2s"
+		c.Alerts.Destinations["hook"] = hookDest
+		writeConfig(t, path, c)
+		result = postReload(t, d)
+		if !slices.Equal(result.NewOrChangedDestinations, []string{"hook"}) || len(result.DestinationVerifications) != 1 || !result.DestinationVerifications[0].AcceptsAddressAndCredential || outboxCount(t, d, "hook") != 1 {
+			t.Fatalf("time limit change reload: result=%+v outbox=%d", result, outboxCount(t, d, "hook"))
+		}
+	})
+
+	t.Run("mmhotline signing secret rotation does not trigger quiet verification", func(t *testing.T) {
+		t.Parallel()
+		path, c := daemonConfig(t)
+		secretFile := filepath.Join(path, "hotline-secret")
+		if err := os.WriteFile(secretFile, []byte("0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		c.Alerts.Destinations = map[string]checksandalerts.Destination{
+			"hotline": {
+				AlertSeverities: testhelpers.AllSeverities,
+				Inputs: &checksandalerts.MMHotlineDestination{
+					URL:               "https://hotline.example.com",
+					AlertSourceID:     testhelpers.TestSourceID,
+					SigningSecretFile: secretFile,
+				},
+			},
+		}
+		writeConfig(t, path, c)
+		d, err := NewDaemon(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer d.Close()
+		if err := os.WriteFile(secretFile, []byte("fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		result, err := d.reload()
+		if err != nil || len(result.NewOrChangedDestinations) != 0 {
+			t.Fatalf("mmhotline secret rotation should not verify: result=%+v err=%v", result, err)
+		}
+	})
+}
+
+// Adding a new destination after more than a day of uptime schedules its first
+// daily verification a day from now rather than from daemon start, so the
+// background verifier does not race ahead of reload verification.
+func TestNewDestinationAfterDayUptimeSchedulesVerificationFromNow(t *testing.T) {
+	t.Parallel()
+	path, c := daemonConfig(t)
+	writeConfig(t, path, c)
+	d, err := NewDaemon(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	now := d.started.Add(25 * time.Hour)
+	d.now = func() time.Time { return now }
+	c.Alerts.Destinations = map[string]checksandalerts.Destination{
+		"later": {RemindEvery: "never", Inputs: &checksandalerts.Webhook{URL: "https://example.com"}, AlertSeverities: testhelpers.AllSeverities},
+	}
+	writeConfig(t, path, c)
+	result, err := d.reload()
+	if err != nil || !slices.Equal(result.NewOrChangedDestinations, []string{"later"}) {
+		t.Fatalf("reload failed: %+v %v", result, err)
+	}
+	d.mu.Lock()
+	nextAt := d.healthOf("later").NextVerificationAt
+	d.mu.Unlock()
+	if !nextAt.Equal(now.Add(verifyDestinationsEvery)) {
+		t.Fatalf("NextVerificationAt=%v, want %v (started=%v)", nextAt, now.Add(verifyDestinationsEvery), d.started)
+	}
+	var workers sync.WaitGroup
+	d.scheduleDestinationVerifications(context.Background(), now, &workers)
+	workers.Wait()
+	d.mu.Lock()
+	verifying, errMsg := d.healthOf("later").verifying, d.healthOf("later").VerificationError
+	d.mu.Unlock()
+	if verifying || errMsg != "" {
+		t.Fatalf("background verifier grabbed new destination before reload: verifying=%t err=%q", verifying, errMsg)
+	}
+}
+
+// A joined node's DeliverOnThisNode destination-health notice in memory
+// delivery selects the node MMHotline alert source and uses direct-node
+// wording without blaming hub unreachability.
+func TestJoinedLocalNoticeFromMemoryUsesNodeMMHotlineSourceAndText(t *testing.T) {
+	t.Parallel()
+	d := noticeDaemon(t, map[string]checksandalerts.Destination{})
+	hotlineDest := checksandalerts.Destination{
+		RemindEvery:     "never",
+		AlertSeverities: testhelpers.AllSeverities,
+		Inputs: &checksandalerts.MMHotlineDestination{
+			URL:               "https://hotline.example.com",
+			AlertSourceID:     testhelpers.TestSourceID,
+			SigningSecretFile: "/etc/mmwatchdog/hotline",
+			AlertSourceForNodesSendingWithoutTheHub: &checksandalerts.MMHotlineAlertSource{
+				URL:               "https://hotline-node.example.com",
+				AlertSourceID:     "node-source-1",
+				SigningSecretFile: "/etc/mmwatchdog/hotline-node",
+			},
+		},
+	}
+	recipients := []string{"hotline"}
+	notice := checksandalerts.Event{
+		ID: incidents.ID(), Type: "notice", AlertSeverity: "warn", At: d.now(),
+		Message: "Destination chat is failing.", Body: "Destination chat has been failing for 10 minutes.",
+		Notify: true, DeliverOnThisNode: true, SendAlertsOnlyToDestinations: &recipients,
+	}
+	route := store.AlertRoute{
+		Destinations: map[string]checksandalerts.Destination{"hotline": hotlineDest},
+		Joined:       true,
+	}
+	d.mu.Lock()
+	deliveries := d.deliveriesFromMemory(notice, route, d.now())
+	d.mu.Unlock()
+	if len(deliveries) != 1 {
+		t.Fatalf("deliveries=%+v, want 1", deliveries)
+	}
+	got := deliveries[0].Event
+	if got.MMHotlineAlertSource != "node-source-1" {
+		t.Fatalf("MMHotlineAlertSource=%q, want node-source-1", got.MMHotlineAlertSource)
+	}
+	if got.MMHotlineAlert == nil || !strings.HasSuffix(got.MMHotlineAlert.Message, "Sent directly by the MMWatchdog node "+d.store.Node+".") {
+		t.Fatalf("unexpected SentBy text: %+v", got.MMHotlineAlert)
+	}
+	if strings.Contains(got.MMHotlineAlert.Message, "fleet hub did not accept") {
+		t.Fatalf("local notice falsely blamed hub: %q", got.MMHotlineAlert.Message)
+	}
+}
+
+// Rotating credentials or TLS settings on reload while an earlier verification
+// is still in flight must not block the reload's verification or permanently
+// wedge verifying=true when the stale verification completes.
+func TestInFlightVerificationDoesNotWedgeAfterReloadRotatesCredentials(t *testing.T) {
+	t.Parallel()
+	server := &fakeMailServer{
+		implicitTLS:  true,
+		loginMethods: "PLAIN",
+		username:     "alerts",
+		password:     "new-secret",
+	}
+	address := server.start(t)
+	path, c := daemonConfig(t)
+	passwordFile := filepath.Join(path, "smtp-pass")
+	if err := os.WriteFile(passwordFile, []byte("old-secret"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	c.Alerts.Destinations = map[string]checksandalerts.Destination{
+		"mail": {
+			RemindEvery:     "never",
+			AlertSeverities: testhelpers.AllSeverities,
+			Inputs: &checksandalerts.Email{
+				SMTPServer:             address,
+				SMTPConnectionSecurity: checksandalerts.SMTPImplicitTLS,
+				From:                   "mmwatchdog@example.com",
+				To:                     []string{"ops@example.com"},
+				LoginUser:              "alerts",
+				LoginPasswordFile:      passwordFile,
+			},
+		},
+	}
+	writeConfig(t, path, c)
+	d, err := NewDaemon(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+
+	// Simulate an in-flight verification using the old password whose
+	// NextVerificationAt is already due.
+	now := d.started.Add(25 * time.Hour)
+	d.now = func() time.Time { return now }
+	d.mu.Lock()
+	staleDelivery, staleHealth, ok := d.verificationDelivery("mail")
+	staleHealth.NextVerificationAt = now.Add(-time.Second)
+	d.mu.Unlock()
+	if !ok {
+		t.Fatal("could not reserve initial verification")
+	}
+
+	// Rotate the password and reload while the old verification is still running.
+	if err := os.WriteFile(passwordFile, []byte("new-secret"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	reloadOnly, err := d.reload()
+	if err != nil || !slices.Equal(reloadOnly.NewOrChangedDestinations, []string{"mail"}) {
+		t.Fatalf("reload failed: %+v %v", reloadOnly, err)
+	}
+	// Fresh holder's NextVerificationAt must be postponed to 24h from now so
+	// the background scheduler cannot steal it before reload verifies it.
+	d.mu.Lock()
+	postponed := d.healthOf("mail").NextVerificationAt
+	d.mu.Unlock()
+	if !postponed.Equal(now.Add(verifyDestinationsEvery)) {
+		t.Fatalf("NextVerificationAt=%v, want %v", postponed, now.Add(verifyDestinationsEvery))
+	}
+	verifications := d.verifyDestinations(context.Background(), reloadOnly.NewOrChangedDestinations)
+	if len(verifications) != 1 || !verifications[0].AcceptsAddressAndCredential {
+		t.Fatalf("reload failed to verify rotated credentials while old verification was in flight: %+v", verifications)
+	}
+
+	// Completing the stale verification must be ignored without wedging verifying=true or overwriting the fresh result.
+	d.finishVerification("mail", staleDelivery, staleHealth, checksandalerts.DestinationVerification{CanVerifyWithoutMessage: true, VerificationMessage: "stale auth error"})
+	d.mu.Lock()
+	currentHealth := d.healthOf("mail")
+	verifying, errMsg := currentHealth.verifying, currentHealth.VerificationError
+	_, _, canVerifyAgain := d.verificationDelivery("mail")
+	d.mu.Unlock()
+	if verifying || errMsg != "" || !canVerifyAgain {
+		t.Fatalf("verification state corrupted or wedged: verifying=%t err=%q canVerifyAgain=%t", verifying, errMsg, canVerifyAgain)
 	}
 }

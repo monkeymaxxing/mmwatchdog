@@ -45,8 +45,11 @@ def validate_inputs(inputs):
     return None
 
 def verify_destination(inputs, file_contents):
+    webhook_url = file_contents["webhook_url_file"]
+    if not is_webhook_address(webhook_url):
+        return (False, "the file that webhook_url_file names must hold the address of one Discord webhook, which looks like https://discord.com/api/webhooks/123456789012345678/AbC-dEf_123, and nothing else")
     # The webhook object contains its token. Never include its body in a result.
-    address = execute_address(file_contents["webhook_url_file"]).partition("?")[0]
+    address = execute_address(webhook_url).partition("?")[0]
     response = http_request(method = "GET", url = address, headers = {"User-Agent": USER_AGENT})
     if response.error:
         return (False, "MMWatchdog could not connect to Discord: " + response.error)

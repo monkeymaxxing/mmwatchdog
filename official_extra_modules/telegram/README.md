@@ -230,10 +230,11 @@ When the delivery fails, the command prints the module's message after
 
 ### Verify without a message
 
-MMWatchdog calls `getChat` with the bot token and `chat_id`, without sending
-a message.
-HTTP 401 with `ok: false`, `error_code: 401`, and `description: Unauthorized`
-fails verification. HTTP 400 with `ok: false`, `error_code: 400`, and
+MMWatchdog checks that `bot_token_file` holds one bot token and then calls
+`getChat` with the bot token and `chat_id`, without sending a message.
+HTTP 401 with `ok: false`, `error_code: 401`, and `description: Unauthorized`,
+and HTTP 404 with `ok: false`, `error_code: 404`, and `description: Not Found`,
+fail verification. HTTP 400 with `ok: false`, `error_code: 400`, and
 `description: Bad Request: chat not found` also fails. A successful read
 does not prove that the bot has permission to post in the chat.
 

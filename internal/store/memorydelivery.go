@@ -56,7 +56,7 @@ func (s *Store) DeliveriesFromMemory(message checksandalerts.Event, destinations
 		}
 		alert := message
 		switch {
-		case dest.MMHotline() == nil && checksandalerts.Closes(message.Type) && from.Role != StandaloneSender && from.keepsIncidents(name, dest):
+		case dest.MMHotline() == nil && checksandalerts.Closes(message.Type) && from.Role != StandaloneSender && (from.keepsIncidents(name, dest) || from.Role == FallbackSender && checksandalerts.HasExactFinding(message)):
 			continue
 		case dest.MMHotline() == nil:
 			if dest.SendOnlyTheAlertTitle {

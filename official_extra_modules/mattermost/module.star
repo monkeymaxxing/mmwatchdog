@@ -25,11 +25,14 @@ IN_PLACE_OF_THE_KEY = "[the webhook's key]"
 MOST_BYTES_OF_A_RESULT_MESSAGE = 300
 
 def verify_destination(inputs, file_contents):
+    webhook_url = file_contents["webhook_url_file"]
+    if key_of_webhook(webhook_url) == "":
+        return (False, "the file that webhook_url_file names must hold one address of a Mattermost incoming webhook, such as https://chat.example.com/hooks/9xuqwrwgstrb3mzrxb83nb357a, and nothing else")
     # This invalid channel cannot receive a post. A 404 proves the webhook
     # lookup succeeded; an invalid webhook is refused first with 400.
     response = http_request(
         method = "POST",
-        url = file_contents["webhook_url_file"],
+        url = webhook_url,
         headers = {"Content-Type": "application/json"},
         body = json.encode({"text": "MMWatchdog checks this webhook. Mattermost does not post this text.", "channel": "mmwatchdog!verify"}),
     )

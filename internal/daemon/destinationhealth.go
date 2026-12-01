@@ -44,14 +44,15 @@ func captureDestinationCredentials(c *config.Config) {
 	}
 }
 
-// healthOf is called with d.mu held. Startup schedules the first verification
-// a day away: starting a daemon never sends verification requests.
+// healthOf is called with d.mu held. A newly tracked destination schedules its
+// first daily verification a day from now: startup never verifies, and a reload
+// after a day of uptime does not lose a new destination to the background loop.
 func (d *Daemon) healthOf(name string) *destinationHealth {
 	if d.destinationHealth == nil {
 		d.destinationHealth = map[string]*destinationHealth{}
 	}
 	if d.destinationHealth[name] == nil {
-		d.destinationHealth[name] = &destinationHealth{DestinationHealth: store.DestinationHealth{Target: d.route().Known()[name], NextVerificationAt: d.started.Add(verifyDestinationsEvery)}}
+		d.destinationHealth[name] = &destinationHealth{DestinationHealth: store.DestinationHealth{Target: d.route().Known()[name], NextVerificationAt: d.now().Add(verifyDestinationsEvery)}}
 	}
 	return d.destinationHealth[name]
 }
@@ -83,7 +84,7 @@ func (d *Daemon) finishVerification(name string, delivery checksandalerts.Delive
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	current, exists := d.route().Destinations[name]
-	if !exists || d.destinationHealth[name] != health || !checksandalerts.SameDestination(current, delivery.Destination) {
+	if !exists || d.destinationHealth[name] != health || !checksandalerts.SameVerificationInputs(current, delivery.Destination) {
 		return
 	}
 	health.verifying = false
@@ -315,12 +316,16 @@ func (d *Daemon) withFailingVerifications(failing []store.FailingDestination, no
 // An unavailable credential preserves a previously readable fingerprint.
 func (d *Daemon) destinationHealthRecords(route store.AlertRoute) map[string]store.DestinationHealth {
 	records := map[string]store.DestinationHealth{}
+	nextVerificationAt := d.now().Add(verifyDestinationsEvery)
 	for name, target := range route.Known() {
-		record := store.DestinationHealth{Target: target, NextVerificationAt: d.started.Add(verifyDestinationsEvery)}
+		record := store.DestinationHealth{Target: target, NextVerificationAt: nextVerificationAt}
 		if health := d.destinationHealth[name]; health != nil && checksandalerts.SameDestination(health.Target, target) {
 			record = health.DestinationHealth
 			if target.CredentialContentFingerprint != "" {
 				record.Target = target
+			}
+			if !checksandalerts.SameVerificationInputs(health.Target, target) {
+				record.NextVerificationAt = nextVerificationAt
 			}
 		}
 		records[name] = record
@@ -329,6 +334,9 @@ func (d *Daemon) destinationHealthRecords(route store.AlertRoute) map[string]sto
 }
 
 // activateDestinationHealth keeps in-flight state for an unchanged receiver.
+// When verification inputs change while keeping the same receiver, a fresh
+// holder resets verifying so an in-flight verification for the old inputs
+// cannot block reload verification or wedge verifying=true when discarded.
 // The caller holds d.mu and has committed the candidate route.
 func (d *Daemon) activateDestinationHealth(records map[string]store.DestinationHealth) {
 	for name := range d.destinationHealth {
@@ -338,8 +346,16 @@ func (d *Daemon) activateDestinationHealth(records map[string]store.DestinationH
 	}
 	for name, record := range records {
 		health := d.destinationHealth[name]
-		if health == nil || !checksandalerts.SameDestination(health.Target, record.Target) {
+		switch {
+		case health == nil || !checksandalerts.SameDestination(health.Target, record.Target):
 			health = &destinationHealth{}
+			d.destinationHealth[name] = health
+		case !checksandalerts.SameVerificationInputs(health.Target, record.Target):
+			health = &destinationHealth{
+				deliveryFailure: health.deliveryFailure,
+				oldestAt:        health.oldestAt,
+				oldestStoredAt:  health.oldestStoredAt,
+			}
 			d.destinationHealth[name] = health
 		}
 		health.DestinationHealth = record
@@ -360,9 +376,17 @@ func (d *Daemon) restoreDestinationHealth() error {
 			delete(records, name)
 			continue
 		}
+		if target.CredentialContentFingerprint != "" {
+			record.Target = target
+		}
 		record.VerificationFailingSince = incidents.OnThisClock(record.VerificationFailingSince, d.started)
 		record.NextVerificationAt = incidents.OnThisClock(record.NextVerificationAt, d.started)
 		records[name] = record
+	}
+	for name, target := range known {
+		if _, exists := records[name]; !exists {
+			records[name] = store.DestinationHealth{Target: target, NextVerificationAt: d.started.Add(verifyDestinationsEvery)}
+		}
 	}
 	d.activateDestinationHealth(records)
 	return nil

@@ -92,6 +92,10 @@ type Destination struct {
 	// CredentialContentFingerprint captures credentials at activation, without
 	// keeping their secrets in queued deliveries. It is never public JSON.
 	CredentialContentFingerprint string `yaml:"-" json:"-"`
+	// VerificationContentFingerprint captures, in memory only, the file contents
+	// read by quiet verification at activation so reload verifies rotated
+	// credentials or certificate authorities without cancelling queued alerts.
+	VerificationContentFingerprint string `yaml:"-" json:"-"`
 
 	// Inputs holds what the destination states for its module: a pointer to
 	// a value of the module's input type, which also says which module it
