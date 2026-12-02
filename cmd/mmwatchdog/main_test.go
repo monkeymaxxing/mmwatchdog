@@ -1596,8 +1596,8 @@ func TestFailedSystemdUnitsOnTheCommandLine(t *testing.T) {
 	output, err = capture(t, func() error { return printStatus(status, "failed_systemd_units", false) })
 	for _, want := range []string{
 		key + " failed       2 systemd units failed: backup.service, certbot.service\n",
-		"  backup.service             failed       " + message + "\n",
-		"  certbot.service            confirming_failure systemd unit certbot.service failed (systemd result: signal)\n",
+		"  backup.service                                        failed       " + message + "\n",
+		"  certbot.service                                       confirming_failure systemd unit certbot.service failed (systemd result: signal)\n",
 		"  Open failure incident of backup.service, alert severity warn:\n  Confirmed incident: incident-of-backup\n",
 	} {
 		if !strings.Contains(output, want) {
@@ -1621,7 +1621,7 @@ func TestFailedSystemdUnitsOnTheCommandLine(t *testing.T) {
 		Events: []checksandalerts.Event{{CheckGroup: "failed_systemd_units", Check: "machine_has_no_failed_systemd_unit", Finding: "backup.service", Type: "failed", Message: message}}})
 	output, _ = capture(t, func() error { return printNode(node, false, time.Now()) })
 	for _, want := range []string{
-		"  backup.service             failed       " + message + "\n",
+		"  backup.service                                        failed       " + message + "\n",
 		"  Open failure incident of backup.service, alert severity warn:\n",
 		" failed               " + key + ": backup.service " + message + "\n",
 	} {

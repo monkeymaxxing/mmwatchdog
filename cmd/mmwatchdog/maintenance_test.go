@@ -97,3 +97,29 @@ func TestMaintenanceOmitsWithoutRebootAlertWhenUnset(t *testing.T) {
 		t.Fatalf("without_reboot_alert must be omitted when flag is unset so newer CLI works against older running daemon during upgrade: %v", raw)
 	}
 }
+
+func TestFriendlySocketErrorAndStatusSummary(t *testing.T) {
+	permErr := friendlySocketError("/run/mmwatchdog/mmwatchdog.sock", os.ErrPermission)
+	if !strings.Contains(permErr.Error(), "permission denied; run with sudo") {
+		t.Fatalf("unexpected permission error: %v", permErr)
+	}
+	missingErr := friendlySocketError("/run/mmwatchdog/mmwatchdog.sock", os.ErrNotExist)
+	if !strings.Contains(missingErr.Error(), "mmwatchdog is not running") {
+		t.Fatalf("unexpected not-running error: %v", missingErr)
+	}
+	okSummary := statusSummaryLine([]string{"a/one", "b/two"}, map[string]incidents.CheckStatus{
+		"a/one": {State: "ok"},
+		"b/two": {State: "ok"},
+	})
+	if okSummary != "2 checks: all ok" {
+		t.Fatalf("ok summary = %q", okSummary)
+	}
+	failSummary := statusSummaryLine([]string{"a/one", "b/two", "c/three"}, map[string]incidents.CheckStatus{
+		"a/one":   {State: "ok"},
+		"b/two":   {State: "failed"},
+		"c/three": {State: "unknown"},
+	})
+	if failSummary != "3 checks: 1 ok, 1 failed (b/two), 1 unknown (c/three)" {
+		t.Fatalf("fail summary = %q", failSummary)
+	}
+}

@@ -238,7 +238,7 @@ func printNode(b []byte, asJSON bool, now time.Time) error {
 							message = "set aside (" + a.Reason + ") until the exact finding changes"
 						}
 					}
-					fmt.Printf("  %-26s %-12s %s\n", unit, u.State, message)
+					fmt.Printf("  %-*s %-12s %s\n", width-2, unit, u.State, message)
 				}
 				if c.FailureIncident != nil {
 					fmt.Println("  Failure evidence:")

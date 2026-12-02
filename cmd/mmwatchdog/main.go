@@ -1031,7 +1031,7 @@ func request(ctx context.Context, socket, method, path string, body []byte) ([]b
 	}
 	resp, e := cl.Do(req)
 	if e != nil {
-		return nil, e
+		return nil, friendlySocketError(socket, e)
 	}
 	defer resp.Body.Close()
 	b, e := io.ReadAll(io.LimitReader(resp.Body, 16*1024*1024+1))
@@ -1062,6 +1062,54 @@ func request(ctx context.Context, socket, method, path string, body []byte) ([]b
 // node for silence has the node's silence severity, the node's
 // raise_to_sos_after_this_node_is_silent_for, and its
 // raise_to_sos_when_every_node_of_these_node_groups_is_silent.
+func statusSummaryLine(keys []string, checks map[string]incidents.CheckStatus) string {
+	okCount := 0
+	var failed, unknown, other []string
+	for _, k := range keys {
+		switch checks[k].State {
+		case "ok":
+			okCount++
+		case "failed", "confirming_failure", "confirming_recovery":
+			failed = append(failed, k)
+		case "unknown":
+			unknown = append(unknown, k)
+		default:
+			other = append(other, k)
+		}
+	}
+	label := "checks"
+	if len(keys) == 1 {
+		label = "check"
+	}
+	if len(failed) == 0 && len(unknown) == 0 && len(other) == 0 {
+		if len(keys) == 1 {
+			return "1 check: ok"
+		}
+		return fmt.Sprintf("%d checks: all ok", len(keys))
+	}
+	formatNames := func(names []string) string {
+		const maxShown = 5
+		if len(names) <= maxShown {
+			return strings.Join(names, ", ")
+		}
+		return fmt.Sprintf("%s, and %d more", strings.Join(names[:maxShown], ", "), len(names)-maxShown)
+	}
+	parts := []string{}
+	if okCount > 0 {
+		parts = append(parts, fmt.Sprintf("%d ok", okCount))
+	}
+	if len(failed) > 0 {
+		parts = append(parts, fmt.Sprintf("%d failed (%s)", len(failed), formatNames(failed)))
+	}
+	if len(unknown) > 0 {
+		parts = append(parts, fmt.Sprintf("%d unknown (%s)", len(unknown), formatNames(unknown)))
+	}
+	if len(other) > 0 {
+		parts = append(parts, fmt.Sprintf("%d other (%s)", len(other), formatNames(other)))
+	}
+	return fmt.Sprintf("%d %s: %s", len(keys), label, strings.Join(parts, ", "))
+}
+
 func printAlertSeverity(st incidents.CheckStatus) {
 	p := st.AlertSeveritySettings
 	if p.AlertSeverity != "" {
@@ -1094,6 +1142,17 @@ func printAlertSeverity(st incidents.CheckStatus) {
 	}
 }
 
+func friendlySocketError(socket string, err error) error {
+	switch {
+	case errors.Is(err, fs.ErrPermission) || errors.Is(err, syscall.EACCES):
+		return fmt.Errorf("cannot connect to mmwatchdog at %s (permission denied; run with sudo)", socket)
+	case errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ENOENT) || errors.Is(err, syscall.ECONNREFUSED):
+		return fmt.Errorf("mmwatchdog is not running (cannot connect to %s; check systemctl status mmwatchdog)", socket)
+	default:
+		return err
+	}
+}
+
 func printStatus(b []byte, name string, asJSON bool) error {
 	var status struct {
 		Summary                    incidents.StatusSummary                 `json:"summary"`
@@ -1122,6 +1181,9 @@ func printStatus(b []byte, name string, asJSON bool) error {
 			keys = append(keys, k)
 		}
 		sort.Strings(keys)
+		if name == "" && len(keys) > 0 {
+			fmt.Println(statusSummaryLine(keys, status.Checks))
+		}
 		width := nameColumnWidth(keys, 28)
 		for _, key := range keys {
 			st := status.Checks[key]
@@ -1134,7 +1196,7 @@ func printStatus(b []byte, name string, asJSON bool) error {
 			// An every_systemd_unit check has one line for each failed unit.
 			for _, unit := range checksandalerts.Names(st.FindingStatuses) {
 				u := st.FindingStatuses[unit]
-				fmt.Printf("  %-26s %-12s %s\n", unit, u.State, u.Explanation())
+				fmt.Printf("  %-*s %-12s %s\n", width-2, unit, u.State, u.Explanation())
 			}
 			if name != "" {
 				fmt.Printf("  Config: %s\n", st.Source)
