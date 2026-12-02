@@ -576,7 +576,11 @@ func run(args []string) (result error) {
 				}
 			}
 			path += "/" + action + "/" + neturl.PathEscape(strings.Join(checkGroups, ","))
-			body, _ = json.Marshal(map[string]any{"for": duration, "reason": reason, "user": invokingUser(), "without_maintenance_on_and_off_alerts": withoutMaintenanceOnAndOffAlerts, "without_reboot_alert": withoutRebootAlert})
+			payload := map[string]any{"for": duration, "reason": reason, "user": invokingUser(), "without_maintenance_on_and_off_alerts": withoutMaintenanceOnAndOffAlerts}
+			if withoutRebootAlert {
+				payload["without_reboot_alert"] = true
+			}
+			body, _ = json.Marshal(payload)
 		}
 		if command == "reset-recovery-attempts" {
 			if name == "" {

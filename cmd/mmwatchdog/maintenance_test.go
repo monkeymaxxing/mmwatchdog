@@ -72,3 +72,28 @@ func TestMaintenanceWithoutStartAndEndAlertsCommand(t *testing.T) {
 		}
 	}
 }
+
+func TestMaintenanceOmitsWithoutRebootAlertWhenUnset(t *testing.T) {
+	socket := filepath.Join(os.TempDir(), "mmwatchdog-"+incidents.ID()+".sock")
+	listener, err := net.Listen("unix", socket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var raw map[string]any
+	server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if err := json.NewDecoder(r.Body).Decode(&raw); err != nil {
+			t.Error(err)
+		}
+		json.NewEncoder(w).Encode(map[string]any{"maintenance": checksandalerts.Window{Until: time.Now().Add(time.Hour)}})
+	}))
+	server.Listener.Close()
+	server.Listener = listener
+	server.Start()
+	defer server.Close()
+	if err := run([]string{"maintenance", "on", "app", "--for", "1h", "--without-maintenance-on-and-off-alerts", "--socket", socket}); err != nil {
+		t.Fatal(err)
+	}
+	if _, present := raw["without_reboot_alert"]; present {
+		t.Fatalf("without_reboot_alert must be omitted when flag is unset so newer CLI works against older running daemon during upgrade: %v", raw)
+	}
+}
