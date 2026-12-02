@@ -57,7 +57,7 @@ section of the design explains the event fields:
 | `fleet_incident_key` | On every alert about an incident: 32 lowercase hexadecimal digits, the same for one check on every node of a fleet and on a standalone node, so a receiver can take the alerts of one check on many nodes for one incident ([one incident per check across the fleet](../../changing-mmwatchdog/design/fleet.md#one-incident-per-check-across-the-fleet)). A notice, a reboot notice, and a maintenance alert have none |
 | `node`, `check_group`, `check` | The node's name, and the check group and the check that the alert is about |
 | `finding` | On an alert about one failed unit of a [`every_systemd_unit`](every_systemd_unit.md) check, that unit, such as `backup.service` |
-| `type` | The change: `failed`, `recovered`, `cannot_check`, `can_check_again`, `failure_alert_severity_raised`, `cannot_check_alert_severity_raised`, `closed_without_recovery`, `maintenance_on`, `maintenance_off`, `rebooted`, `reminder`, or `notice` |
+| `type` | The change: `failed`, `event_occurred`, `recovered`, `cannot_check`, `can_check_again`, `failure_alert_severity_raised`, `cannot_check_alert_severity_raised`, `closed_without_recovery`, `maintenance_on`, `maintenance_off`, `rebooted`, `reminder`, or `notice` |
 | `alert_severity` | `info`, `warn`, or `sos`. A recovery or a retirement carries the highest severity that the incident reached |
 | `alert_severities_sent_for_incident` | On a recovery or a retirement, every severity that the incident's alerts went out with |
 | `at` | When the change happened |

@@ -468,6 +468,7 @@ func TestAlertIntakeIsAuthenticatedAndStrict(t *testing.T) {
 		valid + `,"destination":"ops"}`:                                                                                 400,
 		strings.Replace(valid, key, "web/http failed", 1) + `}`:                                                         400,
 		strings.Replace(valid, `"fleet_incident_key":"`+key+`",`, ``, 1) + `}`:                                          400,
+		valid + `,"incident_id":"bad\r\nReply-To: evil@example.com"}`:                                                   400,
 		strings.Replace(valid, `"failed"`, `"reminder"`, 1) + `}`:                                                       400,
 		`{"id":"` + strings.Repeat("x", fleet.AlertLimit) + `"}`:                                                        400,
 	} {
@@ -574,7 +575,7 @@ func TestRolledUpAndLateAlertsThroughTheHub(t *testing.T) {
 		t.Fatal("late alert", late.Message)
 	}
 	// The body says the same, on a line of its own; the title stays.
-	if late.Title != "app-1: app/shell is ok again" || late.TitleWithAlertSeverity != "Resolved warning: app-1: app/shell is ok again" || !strings.HasPrefix(late.Body, "m\nalert delivered late; the event happened at ") || !strings.HasSuffix(late.Body, ". Now app-1 shows app/shell as ok") {
+	if late.Title != "app-1: app/shell is ok again" || late.TitleWithAlertSeverity != "Resolved: app-1: app/shell is ok again" || !strings.HasPrefix(late.Body, "m\nalert delivered late; the event happened at ") || !strings.HasSuffix(late.Body, ". Now app-1 shows app/shell as ok") {
 		t.Fatalf("late %q %q", late.Title, late.Body)
 	}
 	time.Sleep(time.Second)
@@ -789,7 +790,7 @@ func TestCombinedMessages(t *testing.T) {
 		events = append(events, checksandalerts.Event{ID: incidents.ID(), Node: "app-" + string(rune('a'+i)), CheckGroup: "web", Check: "http", Type: "cannot_check", AlertSeverity: "warn", At: time.Unix(int64(100-i), 0)})
 	}
 	m := store.Combine(events, "util")
-	if m.NodeCount != 25 || len(m.Nodes) != 20 || m.At != time.Unix(76, 0) || !strings.HasPrefix(m.Message, "MMWatchdog cannot check web/http on 25 nodes: app-a, app-b") || !strings.HasSuffix(m.Message, "app-t, and 5 more") {
+	if m.NodeCount != 25 || len(m.Nodes) != 20 || m.At != time.Unix(76, 0) || !strings.HasPrefix(m.Message, "Monitoring could not check web/http on 25 nodes: app-a, app-b") || !strings.HasSuffix(m.Message, "app-t, and 5 more") {
 		t.Fatal(m.Message, m)
 	}
 	w := &checksandalerts.Window{Reason: "deploy 42", User: "alice"}
@@ -808,11 +809,11 @@ func TestCombinedMessages(t *testing.T) {
 		t.Fatal(m.Message)
 	}
 	unknown := []checksandalerts.Event{{Node: "app-1", CheckGroup: "web", Check: "http", Type: "reminder", Destination: "oncall", Message: checksandalerts.ReminderMessage(checksandalerts.CannotCheckIncidentEvents, "web/http", "14:02 UTC", "token file missing")}, {Node: "app-2", CheckGroup: "web", Check: "http", Type: "reminder", Destination: "oncall", Message: checksandalerts.ReminderMessage(checksandalerts.CannotCheckIncidentEvents, "web/http", "14:03 UTC", "token file missing")}}
-	if m = store.Combine(unknown, "util"); m.Message != "MMWatchdog has not been able to run web/http on 2 nodes: app-1, app-2" {
+	if m = store.Combine(unknown, "util"); m.Message != "Monitoring has not been able to check web/http on 2 nodes: app-1, app-2" {
 		t.Fatal(m.Message)
 	}
 	// The grouped reminder is still known as one of a cannot-check incident.
-	if m.WriteAlertTexts(unknown, "util"); m.Title != "MMWatchdog still cannot check web/http on 2 nodes" {
+	if m.WriteAlertTexts(unknown, "util"); m.Title != "Monitoring still cannot check web/http on 2 nodes" {
 		t.Fatal(m.Title)
 	}
 	failing := store.IntakeRow{Kind: "reminder", Subject: "web\x00http", Destination: "oncall"}

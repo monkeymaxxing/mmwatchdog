@@ -68,3 +68,21 @@ func firstLetters(exactFindings []string) []string {
 	}
 	return letters
 }
+
+func TestSyntheticHubAlertsPreserveAlertText(t *testing.T) {
+	t.Parallel()
+	at := &checksandalerts.AlertText{WhatIsChecked: "known exploited package vulnerabilities"}
+	about := checksandalerts.Event{
+		Node: "app-1", CheckGroup: "installed_packages", Check: "known_exploited_flaws",
+		Finding: "CVE-2026-9999", Incident: "0123456789abcdef0123456789abcdef",
+		AlertSeveritiesSentForIncident: []string{"warn"}, AlertText: at,
+	}
+	update := findingNodesUpdate("key", about, []pendingNode{{node: "app-2", change: pendingJoined, severity: "warn", exactFinding: "CVE-2026-9999 pkg 1.0"}}, nil, QueuedBy{Node: "hub"}, time.Unix(1_800_000_000, 0))
+	if !strings.Contains(update.Title, "known exploited package vulnerabilities: CVE-2026-9999") {
+		t.Fatalf("expected findingNodesUpdate title to use what_is_checked, got %q", update.Title)
+	}
+	closing := setAsideClosingAlert(about, []string{"app-1"}, "key", "not reachable", QueuedBy{Node: "hub"}, time.Unix(1_800_000_000, 0))
+	if !strings.Contains(closing.Title, "known exploited package vulnerabilities: CVE-2026-9999 set aside after investigation") {
+		t.Fatalf("expected setAsideClosingAlert title to use what_is_checked, got %q", closing.Title)
+	}
+}

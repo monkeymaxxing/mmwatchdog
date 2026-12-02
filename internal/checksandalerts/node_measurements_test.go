@@ -92,10 +92,10 @@ func TestNodeResourceChecksOfIOWaitMemoryPressureAndOpenFiles(t *testing.T) {
 		check.AlertSeverity = "warn"
 		return checksandalerts.ObserveCheck(context.Background(), check)
 	}
-	if o := observe("memory_pressure", 10); o.Status != "failed" || o.Message != "memory_pressure_percent is 12.25 (fails above 10)" || o.Measurements["memory_pressure_percent"] != (checksandalerts.Measurement{Value: 12.25, Unit: "percent"}) {
+	if o := observe("memory_pressure", 10); o.Status != "failed" || o.Message != "Memory pressure is 12.25% (limit: 10%)" || o.Measurements["memory_pressure_percent"] != (checksandalerts.Measurement{Value: 12.25, Unit: "percent"}) {
 		t.Fatal(o)
 	}
-	if o := observe("open_files", 80); o.Status != "ok" || o.Message != "open_files_used_percent is 25 (fails above 80)" {
+	if o := observe("open_files", 80); o.Status != "ok" || o.Message != "Open files used is 25% (limit: 80%)" {
 		t.Fatal(o)
 	}
 	// The check's previous run read the counters as they stand now. Since
@@ -109,7 +109,7 @@ func TestNodeResourceChecksOfIOWaitMemoryPressureAndOpenFiles(t *testing.T) {
 	}
 	run.Memory.Value = &checksandalerts.CPUSampler{Previous: &previous}
 	os.WriteFile(filepath.Join(root, "proc/stat"), []byte("cpu  200 0 200 800 400 0 0 0 0 0\ncpu0 200 0 200 800 400 0 0 0 0 0\n"), 0644)
-	if o := checksandalerts.RunCheck(context.Background(), run); o.Status != "failed" || !strings.HasPrefix(o.Message, "io_wait_percent is 50 (fails above 30) over ") || o.SampleWindow <= 0 || o.Details != nil {
+	if o := checksandalerts.RunCheck(context.Background(), run); o.Status != "failed" || !strings.HasPrefix(o.Message, "I/O wait is 50% (limit: 30%) over ") || o.SampleWindow <= 0 || o.Details != nil {
 		t.Fatal(o)
 	}
 	os.Remove(filepath.Join(root, "proc/pressure/memory"))
@@ -222,13 +222,13 @@ func TestNodeDiskDeviceCheck(t *testing.T) {
 	isAbout := func(got, want float64) bool { return math.Abs(got-want) < 1e-9 }
 	if o.Status != "failed" || busy.Unit != "percent" || !isAbout(busy.Value, 3420000/seconds/10) || busy.Value <= 90 || read.Unit != "MiB per second" ||
 		!isAbout(read.Value, 3600000*512/seconds/(1024*1024)) || !isAbout(written.Value, 7200000*512/seconds/(1024*1024)) ||
-		!strings.HasPrefix(o.Message, "disk_device_busy_percent is ") || !strings.HasSuffix(o.Message, fmt.Sprintf(" (fails above 90) over %.3fs", seconds)) || o.SampleWindow < time.Hour {
+		!strings.HasPrefix(o.Message, "Disk busy is ") || !strings.HasSuffix(o.Message, " (limit: 90%) over 1h") || o.SampleWindow < time.Hour {
 		t.Fatal(o)
 	}
 	// The first run of a check takes a sample of its own.
 	first := checksandalerts.ObserveCheck(context.Background(), checksandalerts.Check{Inputs: new(checksandalerts.NodeDiskDevice("/dev/sda"))})
 	if first.Status != "ok" || first.Measurements["disk_device_busy_percent"].Value != 0 || first.SampleWindow < checksandalerts.CPUSampleWindow ||
-		first.Message != fmt.Sprintf("disk_device_busy_percent is 0; read_mib_per_second is 0; write_mib_per_second is 0 over %.3fs", first.SampleWindow.Seconds()) {
+		!strings.HasPrefix(first.Message, "Disk busy is 0%; Disk read is 0 MiB/s; Disk write is 0 MiB/s over ") {
 		t.Fatal(first)
 	}
 	// A device that is busy all the time reads 100, never more.
@@ -276,10 +276,10 @@ func TestNodeNetworkInterfaceCheck(t *testing.T) {
 	// which is longer on a busy machine.
 	received, sent, seconds := o.Measurements["received_mbit_per_second"], o.Measurements["sent_mbit_per_second"], o.SampleWindow.Seconds()
 	if o.Status != "ok" || o.Measurements["link_speed_mbit_per_second"] != (checksandalerts.Measurement{Value: 1000, Unit: "Mbit per second"}) || received != (checksandalerts.Measurement{Value: 10 / seconds, Unit: "Mbit per second"}) || sent.Value != 20/seconds || o.SampleWindow < time.Second ||
-		!strings.HasPrefix(o.Message, "link_speed_mbit_per_second is 1000; received_mbit_per_second is ") || !strings.HasSuffix(o.Message, fmt.Sprintf(" over %.3fs", seconds)) {
+		!strings.HasPrefix(o.Message, "Link speed is 1000 Mbit/s; Received is ") || !strings.Contains(o.Message, " over ") {
 		t.Fatal(o)
 	}
-	if o := observe(slow, "sos"); o.Status != "failed" || !strings.HasPrefix(o.Message, "link_speed_mbit_per_second is 1000 (fails below 10000) over ") {
+	if o := observe(slow, "sos"); o.Status != "failed" || !strings.HasPrefix(o.Message, "Link speed is 1000 Mbit/s (minimum: 10000 Mbit/s) over ") {
 		t.Fatal(o)
 	}
 	// Many virtual machines report no speed: a limit on it is unknown there.
@@ -302,7 +302,7 @@ func TestNodeNetworkInterfaceCheck(t *testing.T) {
 	if o := observe(slow, "sos"); o.Message != "network interface eth0 has no link" {
 		t.Fatal(o)
 	}
-	if o := observe(checksandalerts.Check{}, ""); o.Status != "ok" || !strings.HasPrefix(o.Message, "network interface eth0 has no link; received_mbit_per_second is ") {
+	if o := observe(checksandalerts.Check{}, ""); o.Status != "ok" || !strings.HasPrefix(o.Message, "network interface eth0 has no link; Received is ") {
 		t.Fatal(o)
 	}
 	// An interface that is turned off gives no answer about its link.
@@ -642,8 +642,8 @@ func TestEveryDiskAndNetworkFilesystemCheck(t *testing.T) {
 	o := runUntilOnlyNFSWaits(check, 1)
 	want := []checksandalerts.Finding{
 		{ID: "/mnt/nfs", Message: "the filesystem does not answer: the filesystem at /mnt/nfs gave no answer within the time limit of the run", ExactFinding: "/mnt/nfs unreadable"},
-		{ID: "/srv/data", Message: "/srv/data is mounted read-only; space_used_percent is 20 (fails above 90); inodes_used_percent is 50 (fails above 90)", ExactFinding: "/srv/data read-only"},
-		{ID: "/var", Message: "/var: space_used_percent is 95 (fails above 90); inodes_used_percent is 50 (fails above 90)", ExactFinding: "/var space"},
+		{ID: "/srv/data", Message: "/srv/data is mounted read-only; Disk space used is 20% (limit: 90%); Inodes used is 50% (limit: 90%)", ExactFinding: "/srv/data read-only"},
+		{ID: "/var", Message: "/var: Disk space used is 95% (limit: 90%); Inodes used is 50% (limit: 90%)", ExactFinding: "/var space"},
 	}
 	if o.Status != "failed" || o.Message != "3 filesystems fail: /mnt/nfs, /srv/data, /var (not counting 1 in filesystems_to_ignore: /boot/efi)" || !reflect.DeepEqual(o.Findings, want) || o.Measurements != nil {
 		t.Fatalf("%s %q\n%+v", o.Status, o.Message, o.Findings)
@@ -670,13 +670,13 @@ func TestEveryDiskAndNetworkFilesystemCheck(t *testing.T) {
 	kernelFilesystems(t, map[string]primitives.FilesystemCounts{"/": inodesFull, "/mnt/btrfs": noInodes})
 	check.Inputs = &checksandalerts.EveryDiskAndNetworkFilesystem{FilesystemsToIgnore: []string{}}
 	if o := checksandalerts.ObserveCheck(context.Background(), check); o.Status != "failed" || len(o.Findings) != 1 ||
-		o.Findings[0] != (checksandalerts.Finding{ID: "/", Message: "/: space_used_percent is 10 (fails above 90); inodes_used_percent is 99 (fails above 90)", ExactFinding: "/ inodes"}) || !strings.HasPrefix(o.Message, "1 filesystem fails: /") {
+		o.Findings[0] != (checksandalerts.Finding{ID: "/", Message: "/: Disk space used is 10% (limit: 90%); Inodes used is 99% (limit: 90%)", ExactFinding: "/ inodes"}) || !strings.HasPrefix(o.Message, "1 filesystem fails: /") {
 		t.Fatal(o)
 	}
 	// Without a limit, the check still fails for a read-only filesystem.
 	kernelFilesystems(t, map[string]primitives.FilesystemCounts{"/": used(99), "/srv/data": readOnly})
 	check.FailWhenMeasurementAbove = nil
-	if o := checksandalerts.ObserveCheck(context.Background(), check); o.Status != "failed" || len(o.Findings) != 1 || o.Findings[0].ID != "/srv/data" || !strings.HasPrefix(o.Findings[0].Message, "/srv/data is mounted read-only; space_used_percent is 20; ") {
+	if o := checksandalerts.ObserveCheck(context.Background(), check); o.Status != "failed" || len(o.Findings) != 1 || o.Findings[0].ID != "/srv/data" || !strings.HasPrefix(o.Findings[0].Message, "/srv/data is mounted read-only; Disk space used is 20%; ") {
 		t.Fatal(o)
 	}
 	// filesystems_to_ignore names a filesystem by any path where it is

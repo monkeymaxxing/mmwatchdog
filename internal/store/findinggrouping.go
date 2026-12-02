@@ -141,10 +141,10 @@ func nodeIncidentsOfMessage(tx *sql.Tx, message checksandalerts.Event, members [
 				m.WriteAlertTexts([]checksandalerts.Event{m}, hub)
 			}
 			m.ExactFinding, m.ExactFindingSequence = exactFinding, sequence
-			_, e = tx.Exec("UPDATE fleet_node_incidents SET exact_finding=?, exact_finding_sequence=?, alert_severity=? WHERE reporter=? AND incident_id=?", exactFinding, sequence, config.HigherSeverity(severity, m.AlertSeverity), m.Node, m.Incident)
+			_, e = tx.Exec("UPDATE fleet_node_incidents SET exact_finding=?, exact_finding_sequence=?, alert_severity=?, alert_text=CASE WHEN ?!='' THEN ? ELSE alert_text END WHERE reporter=? AND incident_id=?", exactFinding, sequence, config.HigherSeverity(severity, m.AlertSeverity), alertTextColumn(m.AlertText), alertTextColumn(m.AlertText), m.Node, m.Incident)
 		default:
-			_, e = tx.Exec(`INSERT INTO fleet_node_incidents(reporter,incident_id,incident_key,node,check_group,check_name,finding,exact_finding,exact_finding_sequence,alert_severity,opened,reminder_eligible,send_alerts_only_to_destinations) VALUES(?,?,?,?,?,?,?,?,?,?,?,1,?)`,
-				m.Node, m.Incident, checksandalerts.ReadableFleetIncidentKey(m, checksandalerts.IncidentKind(m.Type), hub), checksandalerts.AlertNode(m, hub), m.CheckGroup, m.Check, m.Finding, m.ExactFinding, m.ExactFindingSequence, m.AlertSeverity, m.At.UnixNano(), destinationsColumn(m.SendAlertsOnlyToDestinations))
+			_, e = tx.Exec(`INSERT INTO fleet_node_incidents(reporter,incident_id,incident_key,node,check_group,check_name,finding,exact_finding,exact_finding_sequence,alert_severity,opened,reminder_eligible,send_alerts_only_to_destinations,alert_text) VALUES(?,?,?,?,?,?,?,?,?,?,?,1,?,?)`,
+				m.Node, m.Incident, checksandalerts.ReadableFleetIncidentKey(m, checksandalerts.IncidentKind(m.Type), hub), checksandalerts.AlertNode(m, hub), m.CheckGroup, m.Check, m.Finding, m.ExactFinding, m.ExactFindingSequence, m.AlertSeverity, m.At.UnixNano(), destinationsColumn(m.SendAlertsOnlyToDestinations), alertTextColumn(m.AlertText))
 		}
 		if e != nil {
 			return nil, false, nil, e
@@ -348,8 +348,8 @@ func (set IncidentSet) groupedOpening(tx *sql.Tx, at int64, name string, dest ch
 	switch {
 	case e == sql.ErrNoRows:
 		change = pendingJoined
-		_, e = tx.Exec(`INSERT INTO fleet_incident_set(destination,alert_source,reporter,incident_id,incident_key,check_group,check_name,finding,node,opened,alert_severity,state,changed,grouped_by_exact_finding) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,1)`,
-			set.with(m.Node, m.Incident, key, m.CheckGroup, m.Check, m.Finding, checksandalerts.AlertNode(m, hub), m.At.UnixNano(), m.AlertSeverity, FleetIncidentOpen, now.UnixNano())...)
+		_, e = tx.Exec(`INSERT INTO fleet_incident_set(destination,alert_source,reporter,incident_id,incident_key,check_group,check_name,finding,node,opened,alert_severity,state,changed,grouped_by_exact_finding,alert_text) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,1,?)`,
+			set.with(m.Node, m.Incident, key, m.CheckGroup, m.Check, m.Finding, checksandalerts.AlertNode(m, hub), m.At.UnixNano(), m.AlertSeverity, FleetIncidentOpen, now.UnixNano(), alertTextColumn(m.AlertText))...)
 	case e != nil:
 	case state != FleetIncidentOpen:
 		return nil
@@ -361,7 +361,7 @@ func (set IncidentSet) groupedOpening(tx *sql.Tx, at int64, name string, dest ch
 		// and the member keeps its state.
 		return nil
 	default:
-		_, e = tx.Exec("UPDATE fleet_incident_set SET alert_severity=?, grouped_by_exact_finding=1 WHERE "+inSet+" AND reporter=? AND incident_id=?", append([]any{config.HigherSeverity(severity, m.AlertSeverity)}, set.with(m.Node, m.Incident)...)...)
+		_, e = tx.Exec("UPDATE fleet_incident_set SET alert_severity=?, grouped_by_exact_finding=1, alert_text=CASE WHEN ?!='' THEN ? ELSE alert_text END WHERE "+inSet+" AND reporter=? AND incident_id=?", append([]any{config.HigherSeverity(severity, m.AlertSeverity), alertTextColumn(m.AlertText), alertTextColumn(m.AlertText)}, set.with(m.Node, m.Incident)...)...)
 	}
 	if e != nil {
 		return e
@@ -534,7 +534,7 @@ type pendingNode struct {
 
 // pendingChangesOfKey reads the membership rows of one key of a set that
 // have a pending change, for each update and closing of the key.
-const pendingChangesOfKey = `SELECT s.reporter, s.incident_id, s.node, s.pending_change, s.alert_severity, s.changed, s.check_group, s.check_name, s.finding, COALESCE(n.exact_finding,'') FROM fleet_incident_set s
+const pendingChangesOfKey = `SELECT s.reporter, s.incident_id, s.node, s.pending_change, s.alert_severity, s.changed, s.check_group, s.check_name, s.finding, COALESCE(n.exact_finding,''), CASE WHEN s.alert_text!='' THEN s.alert_text ELSE COALESCE(n.alert_text,'') END FROM fleet_incident_set s
  LEFT JOIN fleet_node_incidents n ON n.reporter=s.reporter AND n.incident_id=s.incident_id
  WHERE s.destination=? AND s.alert_source=? AND s.incident_key=? AND s.pending_change!='' ORDER BY s.node`
 
@@ -557,8 +557,8 @@ func (set IncidentSet) queueUpdate(tx *sql.Tx, at int64, name string, dest check
 	var about checksandalerts.Event
 	for rows.Next() {
 		var p pendingNode
-		var group, check, finding string
-		if e = rows.Scan(&p.reporter, &p.incident, &p.node, &p.change, &p.severity, &p.marked, &group, &check, &finding, &p.exactFinding); e != nil {
+		var group, check, finding, alertTextRaw string
+		if e = rows.Scan(&p.reporter, &p.incident, &p.node, &p.change, &p.severity, &p.marked, &group, &check, &finding, &p.exactFinding, &alertTextRaw); e != nil {
 			_ = rows.Close() // This cursor only reads data; scan and iteration errors already determine the result.
 			return "", e
 		}
@@ -572,7 +572,11 @@ func (set IncidentSet) queueUpdate(tx *sql.Tx, at int64, name string, dest check
 			waiting = true
 			continue
 		}
-		about = checksandalerts.Event{CheckGroup: group, Check: check, Finding: finding}
+		alertText := about.AlertText
+		if parsed := parseAlertTextColumn(alertTextRaw); parsed != nil {
+			alertText = parsed
+		}
+		about = checksandalerts.Event{CheckGroup: group, Check: check, Finding: finding, AlertText: alertText}
 		pending = append(pending, p)
 	}
 	_ = rows.Close() // This cursor only reads data; scan and iteration errors already determine the result.
@@ -701,8 +705,9 @@ func findingNodesUpdate(key string, about checksandalerts.Event, pending []pendi
 	if e.RecoveredNodeCount > 0 {
 		parts = append(parts, nodes(e.RecoveredNodeCount)+" ok again")
 	}
-	title := about.AboutCheck() + ": " + strings.Join(parts, ", ")
-	e.Title, e.TitleWasShortened = checksandalerts.FitTitle([]checksandalerts.TitlePart{{Text: title}})
+	titleParts := append(checksandalerts.SubjectTitleParts(about), checksandalerts.WordsTitlePart(": "+strings.Join(parts, ", ")))
+	title := checksandalerts.TitleText(titleParts)
+	e.Title, e.TitleWasShortened = checksandalerts.FitTitle(titleParts)
 	e.WriteTitleWithAlertSeverity()
 	e.Message = title
 	// The lines after the exact findings always fit: the nodes that are ok
@@ -862,7 +867,7 @@ func (set IncidentSet) remind(tx *sql.Tx, name string, dest checksandalerts.Dest
 		_, e := tx.Exec("UPDATE fleet_incident_keys SET next_reminder_due=0 WHERE "+inSet+" AND incident_key=?", set.with(key)...)
 		return e
 	}
-	rows, e := tx.Query(`SELECT s.node, s.alert_severity, s.check_group, s.check_name, s.finding, n.opened, n.send_alerts_only_to_destinations FROM fleet_incident_set s
+	rows, e := tx.Query(`SELECT s.node, s.alert_severity, s.check_group, s.check_name, s.finding, n.opened, n.send_alerts_only_to_destinations, CASE WHEN s.alert_text!='' THEN s.alert_text ELSE n.alert_text END FROM fleet_incident_set s
  JOIN fleet_node_incidents n ON n.reporter=s.reporter AND n.incident_id=s.incident_id
  WHERE s.destination=? AND s.alert_source=? AND s.incident_key=? AND s.state=? AND s.grouped_by_exact_finding=1 AND n.reminder_eligible=1 AND n.set_aside_entry='' AND n.alert_severity=s.alert_severity ORDER BY s.node`, set.with(key, FleetIncidentOpen)...)
 	if e != nil {
@@ -871,9 +876,9 @@ func (set IncidentSet) remind(tx *sql.Tx, name string, dest checksandalerts.Dest
 	reminder := checksandalerts.Event{Type: "reminder", Destination: name, Node: from.Node}
 	var opened int64
 	for rows.Next() {
-		var node, severity, group, check, finding, onlyToRaw string
+		var node, severity, group, check, finding, onlyToRaw, alertTextRaw string
 		var since int64
-		if e = rows.Scan(&node, &severity, &group, &check, &finding, &since, &onlyToRaw); e != nil {
+		if e = rows.Scan(&node, &severity, &group, &check, &finding, &since, &onlyToRaw, &alertTextRaw); e != nil {
 			_ = rows.Close() // This cursor only reads data; scan and iteration errors already determine the result.
 			return e
 		}
@@ -889,6 +894,9 @@ func (set IncidentSet) remind(tx *sql.Tx, name string, dest checksandalerts.Dest
 			continue
 		}
 		reminder.CheckGroup, reminder.Check, reminder.Finding = group, check, finding
+		if reminder.AlertText == nil {
+			reminder.AlertText = parseAlertTextColumn(alertTextRaw)
+		}
 		reminder.AlertSeverity = config.HigherSeverity(reminder.AlertSeverity, severity)
 		if len(reminder.Nodes) < CombinedNames {
 			reminder.Nodes = append(reminder.Nodes, node)
@@ -910,10 +918,10 @@ func (set IncidentSet) remind(tx *sql.Tx, name string, dest checksandalerts.Dest
 		if more := reminder.NodeCount - len(reminder.Nodes); more > 0 {
 			names += fmt.Sprintf(", and %d more", more)
 		}
-		reminder.Message = fmt.Sprintf("%s still failing on %d nodes since %s: %s", reminder.AboutCheck(), reminder.NodeCount, checksandalerts.ClockTime(time.Unix(0, opened), now), names)
+		reminder.Message = fmt.Sprintf("%s still failing on %d nodes since %s: %s", reminder.DisplayCheck(), reminder.NodeCount, checksandalerts.ClockTime(time.Unix(0, opened), now), names)
 		if reminder.NodeCount == 1 {
 			reminder.Node, reminder.Nodes, reminder.NodeCount = reminder.Nodes[0], nil, 0 //nolint:nilaway // NodeCount 1 means the loop appended exactly one node to Nodes.
-			reminder.Message = fmt.Sprintf("%s still failing since %s", reminder.AboutCheck(), checksandalerts.ClockTime(time.Unix(0, opened), now))
+			reminder.Message = fmt.Sprintf("%s still failing since %s", reminder.DisplayCheck(), checksandalerts.ClockTime(time.Unix(0, opened), now))
 		}
 		reminder.WriteAlertTexts([]checksandalerts.Event{reminder}, from.hub())
 		if e = queueToDestination(tx, now.UnixNano(), name, dest, key, reminder, from, ""); e != nil {

@@ -34,6 +34,7 @@ check_groups:
     check_every: 1s
     time_limit_per_run: 500ms
     alert_after_failing_for: 2s
+    alert_after_cannot_check_for: 2s
     recovered_after_healthy_for: 2s
     checks:
       web_application_is_running:

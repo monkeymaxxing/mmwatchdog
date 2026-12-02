@@ -59,19 +59,23 @@ func ParseSize(s string) (int64, error) {
 	return 0, fmt.Errorf("invalid size %q", s)
 }
 
-// Timing holds the four timings every check group states.
+// DefaultCannotCheckAlertAfter is how long a check whose alert_after_failing_for
+// is 0s (or omitted on a direct event check) stays unknown before opening a
+// cannot-check incident, when alert_after_cannot_check_for is not explicitly
+// configured. Two minutes rides out transient timeouts, log rotations, and
+// systemd reloads without firing single-blip monitoring-glitch alerts.
+const (
+	DefaultCannotCheckAlertAfter     = 2 * time.Minute
+	DefaultCannotCheckAlertAfterText = Duration("2m")
+)
+
+// Timing holds the timings of a check group or check.
 type Timing struct {
 	CheckEvery               Duration `yaml:"check_every" json:"check_every,omitempty"`
 	TimeLimitPerRun          Duration `yaml:"time_limit_per_run" json:"time_limit_per_run,omitempty"`
 	AlertAfterFailingFor     Duration `yaml:"alert_after_failing_for" json:"alert_after_failing_for,omitempty"`
+	AlertAfterCannotCheckFor Duration `yaml:"alert_after_cannot_check_for" json:"alert_after_cannot_check_for,omitempty"`
 	RecoveredAfterHealthyFor Duration `yaml:"recovered_after_healthy_for" json:"recovered_after_healthy_for,omitempty"`
-	// AlertAfterCannotCheckFor is, for an event check, whose
-	// AlertAfterFailingFor is 0s, the check group's alert_after_failing_for:
-	// a run that cannot read the events is no event, so a short moment of
-	// it, such as a log file that is being rotated, alerts no more than any
-	// other check's. Config fills it in for each definition; it is no
-	// setting of its own.
-	AlertAfterCannotCheckFor Duration `yaml:"-" json:"-"`
 }
 
 // CannotCheckAlertAfter is how long a check has been unknown when its
@@ -135,9 +139,30 @@ type CheckGroup struct {
 type NamedCheck struct {
 	Check                            `yaml:",inline"`
 	AlertAfterFailingFor             Duration `yaml:"alert_after_failing_for" json:"alert_after_failing_for,omitempty"`
+	AlertAfterCannotCheckFor         Duration `yaml:"alert_after_cannot_check_for" json:"alert_after_cannot_check_for,omitempty"`
 	RecoveredAfterHealthyFor         Duration `yaml:"recovered_after_healthy_for" json:"recovered_after_healthy_for,omitempty"`
 	AlertAfterFailingForStatedOn     string   `yaml:"-" json:"alert_after_failing_for_stated_on,omitempty"`
+	AlertAfterCannotCheckForStatedOn string   `yaml:"-" json:"alert_after_cannot_check_for_stated_on,omitempty"`
 	RecoveredAfterHealthyForStatedOn string   `yaml:"-" json:"recovered_after_healthy_for_stated_on,omitempty"`
+}
+
+// CannotCheckWaitingTime returns the check's alert_after_cannot_check_for when
+// it differs from alert_after_failing_for or was stated explicitly, and where
+// it was stated: the check's own explicit value, the check group's explicit
+// value, or the 2m default when the check's effective alert_after_failing_for
+// is 0s (including event checks).
+func (c NamedCheck) CannotCheckWaitingTime(group Timing) (Duration, string) {
+	if c.AlertAfterCannotCheckFor != "" {
+		return c.AlertAfterCannotCheckFor, "check"
+	}
+	if group.AlertAfterCannotCheckFor != "" {
+		return group.AlertAfterCannotCheckFor, "check_group"
+	}
+	failing, _ := c.WaitingTimes(group)
+	if failing != "" && failing.Value() > 0 {
+		return "", ""
+	}
+	return DefaultCannotCheckAlertAfterText, ""
 }
 
 // WaitingTimes returns the check's two waiting times: its own, or those of
@@ -162,6 +187,81 @@ func (c Check) OpensIncidentAtFirstEvent() bool {
 	return module.OpensIncidentAtFirstEvent != nil && module.OpensIncidentAtFirstEvent(c.Inputs)
 }
 
+// AlertText gives human-written wording for a check's alerts and status.
+// Every field is optional; when omitted, MMWatchdog falls back to the check's
+// built-in wording. Changing alert_text never changes a check's identity.
+type AlertText struct {
+	WhatIsChecked    string `yaml:"what_is_checked" json:"what_is_checked,omitempty"`
+	TitleWhenFailing string `yaml:"title_when_failing" json:"title_when_failing,omitempty"`
+	TitleWhenOKAgain string `yaml:"title_when_ok_again" json:"title_when_ok_again,omitempty"`
+	Explanation      string `yaml:"explanation" json:"explanation,omitempty"`
+}
+
+// AlertText limits keep titles readable on phones and within AlertTitleLimit.
+const (
+	AlertTextWhatIsCheckedMaxRunes = 80
+	AlertTextTitleMaxRunes         = 90
+	AlertTextExplanationMaxRunes   = 500
+)
+
+func (a *AlertText) Clone() *AlertText {
+	if a == nil {
+		return nil
+	}
+	copied := *a
+	return &copied
+}
+
+func (a *AlertText) Equal(other *AlertText) bool {
+	if a == nil || other == nil {
+		return a == other
+	}
+	return *a == *other
+}
+
+// Problem validates authored alert_text fields and returns the field path and
+// error message, or empty strings when valid.
+func (a *AlertText) Problem() (field, message string) {
+	if a == nil {
+		return "", ""
+	}
+	if a.WhatIsChecked == "" && a.TitleWhenFailing == "" && a.TitleWhenOKAgain == "" && a.Explanation == "" {
+		return "", "must set at least one of what_is_checked, title_when_failing, title_when_ok_again, or explanation"
+	}
+	checkLine := func(name, val string, maxRunes int) (string, string) {
+		if val == "" {
+			return "", ""
+		}
+		if strings.TrimSpace(val) == "" || strings.ContainsAny(val, "\r\n") || !PlainText(val, maxRunes*4) || len([]rune(val)) > maxRunes {
+			return name, fmt.Sprintf("must be one line of plain text of at most %d characters", maxRunes)
+		}
+		return "", ""
+	}
+	for _, item := range []struct {
+		name, val string
+		maxRunes  int
+	}{
+		{"what_is_checked", a.WhatIsChecked, AlertTextWhatIsCheckedMaxRunes},
+		{"title_when_failing", a.TitleWhenFailing, AlertTextTitleMaxRunes},
+		{"title_when_ok_again", a.TitleWhenOKAgain, AlertTextTitleMaxRunes},
+	} {
+		if f, msg := checkLine(item.name, item.val, item.maxRunes); msg != "" {
+			return f, msg
+		}
+	}
+	if a.Explanation != "" {
+		if strings.TrimSpace(a.Explanation) == "" || len([]rune(a.Explanation)) > AlertTextExplanationMaxRunes {
+			return "explanation", fmt.Sprintf("must be plain text of at most %d characters", AlertTextExplanationMaxRunes)
+		}
+		for _, line := range strings.Split(a.Explanation, "\n") {
+			if !PlainText(line, AlertTextExplanationMaxRunes*4) {
+				return "explanation", "must not contain control characters"
+			}
+		}
+	}
+	return "", ""
+}
+
 // Check is one check: the inputs of its one module, the limits MMWatchdog applies to
 // the module's measurements, and the check's alert severity settings.
 type Check struct {
@@ -180,6 +280,10 @@ type Check struct {
 	// AlertSeveritySettings are the check's own. A check's definition
 	// leaves them out, so changing them keeps its incidents.
 	AlertSeveritySettings `yaml:",inline"`
+	// AlertText gives optional human-written wording for the check's alerts
+	// and status. Kept out of a check's identity so wording edits keep open
+	// incidents intact.
+	AlertText *AlertText `yaml:"alert_text" json:"alert_text,omitempty"`
 	// SendAlertsOnlyToDestinations names the destinations that get every
 	// alert of the check; no other destination gets one, whatever its
 	// alert_severities say. Not stated, the check's alerts go by severity.

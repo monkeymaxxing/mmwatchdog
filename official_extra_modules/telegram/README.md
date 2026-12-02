@@ -259,8 +259,10 @@ destination's `time_limit_per_delivery_attempt`:
 3. The module sends the message with `http_request`, a function MMWatchdog
    provides to modules for HTTP requests. The module sends an HTTP `POST`
    of JSON to `<server>/bot<token>/sendMessage`: the `chat_id`,
-   the `text`, and `link_preview_options` with `is_disabled: true`. The
-   request names no parse mode, so Telegram formats nothing.
+   the `text` with `parse_mode: "HTML"` (bold title above escaped body text),
+   and `link_preview_options` with `is_disabled: true`.
+   Plain title and body are truncated on character boundaries and HTML-escaped
+   before assembling the HTML so truncation never splits a tag or entity.
    `http_request` never writes the address, and so the token, into an
    error. An error can name the host, such as `api.telegram.org`, but never
    the path, which holds the token.
@@ -358,8 +360,9 @@ Not verified: Telegram's rate limits ([validation record](../../docs/changing-mm
   MMHotline. No module writes alert wording of the module's own. A team
   that wants different wording writes a module of the team's own, which
   receives the whole alert event.
-- **Plain text, without a parse mode.** The request names no parse mode, so
-  Telegram formats nothing, and the output of a check arrives as MMWatchdog wrote it.
+- **Safe HTML with a bold title.** The module sends `parse_mode: "HTML"` with
+  the title wrapped in `<b>...</b>` and both title and body HTML-escaped after
+  plain-text truncation so check output arrives cleanly and never breaks markup.
 - **2,048 characters at a second attempt.**
   In the real service test, Telegram counted a text with emoji as the
   module does. Should Telegram ever count a text as longer, half of the

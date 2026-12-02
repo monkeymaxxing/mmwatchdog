@@ -251,13 +251,13 @@ def suite(cli, status, state, events, received_by_webhook, wait, mark):
         wait(lambda: last('io_wait/node_resource').get('measurements') and last('open_files/node_resource').get('measurements'))
         io_wait = last('io_wait/node_resource')
         assert io_wait['measurements']['io_wait_percent']['unit'] == 'percent' and 0 <= io_wait['measurements']['io_wait_percent']['value'] <= 100, io_wait
-        assert io_wait['message'].startswith('io_wait_percent is ') and ' over ' in io_wait['message'] and io_wait['sample_window_ns'] > 0, io_wait
+        assert io_wait['message'].startswith('I/O wait is ') and ' over ' in io_wait['message'] and io_wait['sample_window_ns'] > 0, io_wait
         # The kernel's own numbers, read just before and just after the check.
         before, measured, after = vm.console('cat /proc/sys/fs/file-nr; echo ---; /usr/local/bin/mmwatchdog check-now open_files --json; echo ---; cat /proc/sys/fs/file-nr').stdout.split('---')
         used = [100 * (int(allocated) - int(unused)) / int(limit) for allocated, unused, limit in (text.split() for text in (before, after))]
         open_files = json.loads(measured)['node_resource']
         assert open_files['status'] == 'ok' and min(used) - 0.5 <= open_files['measurements']['open_files_used_percent']['value'] <= max(used) + 0.5, (open_files, used)
-        assert ' (fails above 99)' in open_files['message'], open_files
+        assert '% (limit: 99%)' in open_files['message'], open_files
         pressure = last('memory_pressure/node_resource')
         if vm.console('cat /proc/pressure/memory', check=False).returncode == 0:
             assert pressure['status'] == 'ok' and 0 <= pressure['measurements']['memory_pressure_percent']['value'] <= 100, pressure
@@ -277,7 +277,7 @@ def suite(cli, status, state, events, received_by_webhook, wait, mark):
         disk = last('disk_device/node_disk_device')
         assert set(disk['measurements']) == {'disk_device_busy_percent', 'read_mib_per_second', 'write_mib_per_second'}, disk
         assert disk['measurements']['disk_device_busy_percent']['unit'] == 'percent' and disk['measurements']['write_mib_per_second']['unit'] == 'MiB per second', disk
-        assert disk['message'].startswith('disk_device_busy_percent is ') and '; read_mib_per_second is ' in disk['message'] and ' over ' in disk['message'], disk
+        assert disk['message'].startswith('Disk busy is ') and '; Disk read is ' in disk['message'] and ' over ' in disk['message'], disk
         vm.console('dd if=/dev/zero of=' + FIXTURE + '/written bs=1M count=64 oflag=direct status=none')
         wait(lambda: any(json.loads(m)['write_mib_per_second']['value'] > 5 for (m,) in history_rows("SELECT measurements FROM readings WHERE check_group='disk_device' ORDER BY id DESC LIMIT 12")))
         missing = last('no_such_disk/node_disk_device')
@@ -366,8 +366,8 @@ def suite(cli, status, state, events, received_by_webhook, wait, mark):
         assert set(failing['findings']) == {FILESYSTEMS['filling'], FILESYSTEMS['read-only']} and not failing['failure_incident'].get('incident_id') and failing['one_incident_for_each_finding'], failing
         assert failing['last_observation']['message'].startswith('2 filesystems fail: ' + FILESYSTEMS['filling'] + ', ' + FILESYSTEMS['read-only']), failing
         messages = {finding['id']: finding['message'] for finding in failing['last_observation']['findings']}
-        assert messages[FILESYSTEMS['filling']].startswith(FILESYSTEMS['filling'] + ': space_used_percent is ') and messages[FILESYSTEMS['filling']].endswith(' (fails above 80)'), messages
-        assert messages[FILESYSTEMS['read-only']].startswith(FILESYSTEMS['read-only'] + ' is mounted read-only; space_used_percent is '), messages
+        assert messages[FILESYSTEMS['filling']].startswith(FILESYSTEMS['filling'] + ': Disk space used is ') and messages[FILESYSTEMS['filling']].endswith('% (limit: 80%)'), messages
+        assert messages[FILESYSTEMS['read-only']].startswith(FILESYSTEMS['read-only'] + ' is mounted read-only; Disk space used is '), messages
         def of_the_filesystems(event_type):
             return [e for e in reports()[seen:] if e.get('check_group') == 'filesystems' and e['type'] == event_type]
         alerts = wait(lambda: len(of_the_filesystems('failed')) >= 2 and of_the_filesystems('failed'))
@@ -523,7 +523,7 @@ KillMode=control-group
         wait(lambda: all(last('ping/' + check)['status'] != 'unknown' and last('ping/' + check).get('message') for check in groups['ping']['checks']))
         itself = last('ping/itself')
         assert itself['status'] == 'ok' and itself['measurements']['round_trip_milliseconds']['unit'] == 'milliseconds' and 0 < itself['measurements']['round_trip_milliseconds']['value'] < 500, itself
-        assert itself['message'].startswith('round_trip_milliseconds is ') and ' (fails above 500); 127.0.0.1 answered a ping request in ' in itself['message'], itself
+        assert itself['message'].startswith('Round-trip time is ') and ' ms (limit: 500 ms); 127.0.0.1 answered a ping request in ' in itself['message'], itself
         assert last('ping/itself_over_ip_version_6')['status'] == 'ok' and last('ping/itself_over_ip_version_6')['message'].startswith('::1 answered a ping request in '), last('ping/itself_over_ip_version_6')
         assert last('ping/itself_by_name')['status'] == 'ok' and last('ping/itself_by_name')['message'].startswith('localhost ('), last('ping/itself_by_name')
         nobody = last('ping/nobody')
@@ -573,17 +573,18 @@ KillMode=control-group
         seen = len(reports())
         vm.write(FIXTURE + '/takes_memory.py', 'import time\ntaken = b"x" * (200 * 1024 * 1024)\ntime.sleep(60)\n')
         vm.console('systemd-run --quiet --unit mmwatchdog-out-of-memory --property MemoryMax=20M --property MemorySwapMax=0 python3 ' + FIXTURE + '/takes_memory.py')
-        killed = wait(lambda: [e for e in reports()[seen:] if e.get('check_group') == 'out_of_memory' and e['type'] == 'failed'])[0]
+        killed = wait(lambda: [e for e in reports()[seen:] if e.get('check_group') == 'out_of_memory' and e['type'] == 'event_occurred'])[0]
         assert killed['message'].startswith('the kernel ended python3 (process ') and killed['message'].endswith(' UTC to free memory, because its control group reached its memory limit'), killed
         assert vm.console('systemctl show --property Result --value mmwatchdog-out-of-memory').stdout.strip() == 'oom-kill'
-        wait(lambda: [e for e in reports()[seen:] if e.get('check_group') == 'out_of_memory' and e['type'] == 'recovered'])
+        wait(lambda: last('out_of_memory/out_of_memory_kills')['status'] == 'ok')
+        assert not [e for e in reports()[seen:] if e.get('check_group') == 'out_of_memory' and e['type'] == 'recovered'], reports()[seen:]
         vm.console('systemctl reset-failed mmwatchdog-out-of-memory 2>/dev/null; true')
         # The count survives a restart of MMWatchdog: a kill while MMWatchdog is stopped is
         # found by the first run after the start.
         seen = len(reports())
         vm.console('systemctl stop mmwatchdog; systemd-run --quiet --unit mmwatchdog-out-of-memory --property MemoryMax=20M --property MemorySwapMax=0 python3 ' + FIXTURE + '/takes_memory.py; '
                    'while [ "$(systemctl show --property Result --value mmwatchdog-out-of-memory)" != oom-kill ]; do sleep 0.2; done; systemctl reset-failed mmwatchdog-out-of-memory; systemctl start mmwatchdog')
-        wait(lambda: [e for e in reports()[seen:] if e.get('check_group') == 'out_of_memory' and e['type'] == 'failed'])
+        wait(lambda: [e for e in reports()[seen:] if e.get('check_group') == 'out_of_memory' and e['type'] == 'event_occurred'])
         del groups['out_of_memory']
         mark('an out_of_memory_kills check fails in the run after the kernel ended a process of a unit that reached its memory limit, names the command, its process ID, the time, and the cause, recovers in the next run, and finds a kill that happened while MMWatchdog was stopped')
 
@@ -609,12 +610,12 @@ KillMode=control-group
                 raise AssertionError((name, status, message, last('files/' + name))) from None
         file_check('backup_is_fresh_and_not_empty', 'failed', backup + ' does not exist')
         vm.console('head -c 2097152 /dev/zero > ' + backup)
-        fresh = file_check('backup_is_fresh_and_not_empty', 'ok', 'file_age_hours is 0 (fails above 26); file_size_mib is 2 (fails below 1); ' + backup + ' exists')
+        fresh = file_check('backup_is_fresh_and_not_empty', 'ok', 'File age is 0 hours (limit: 26 hours); File size is 2 MiB (minimum: 1 MiB); ' + backup + ' exists')
         assert fresh['measurements']['file_size_mib'] == {'value': 2, 'unit': 'MiB'} and set(fresh['measurements']) == {'file_age_minutes', 'file_age_hours', 'file_age_days', 'file_size_mib'}, fresh
         vm.console("touch -d '27 hours ago' " + backup)
-        file_check('backup_is_fresh_and_not_empty', 'failed', 'file_age_hours is 27 (fails above 26); file_size_mib is 2 (fails below 1); ')
+        file_check('backup_is_fresh_and_not_empty', 'failed', 'File age is 27 hours (limit: 26 hours); File size is 2 MiB (minimum: 1 MiB); ')
         vm.console('head -c 1024 /dev/zero > ' + backup)
-        file_check('backup_is_fresh_and_not_empty', 'failed', 'file_age_hours is 0 (fails above 26); file_size_mib is 0 (fails below 1); ')
+        file_check('backup_is_fresh_and_not_empty', 'failed', 'File age is 0 hours (limit: 26 hours); File size is 0 MiB (minimum: 1 MiB); ')
         assert file_check('settings_are_unchanged', 'ok', '')['message'] == settings_file + ' is as expected'
         vm.console('chmod 0644 ' + settings_file + '; chown mmwatchdog:mmwatchdog ' + settings_file)
         file_check('settings_are_unchanged', 'failed', settings_file + ' is owned by the user account mmwatchdog, expected root; ' + settings_file + ' belongs to the group mmwatchdog, expected root; ' + settings_file + ' has permissions mode 0644, expected 0600')
@@ -669,7 +670,7 @@ KillMode=control-group
         assert json.loads(cli('validate --json', 0).stdout)['config']['max_concurrent_checks'] == len(reports_on_nfs)
         # The check groups that the scenarios above left behind are done.
         groups.clear()
-        groups['network_files'] = dict(quick, check_every='2s', time_limit_per_run='1s', checks={
+        groups['network_files'] = dict(quick, check_every='2s', time_limit_per_run='1s', alert_after_cannot_check_for='0s', checks={
             report: {'file': {'path': NETWORK_FILESYSTEM + '/' + report}, 'alert_severity': 'warn'} for report in reports_on_nfs})
         groups['local_file'] = dict(quick, file={'path': settings_file}, alert_severity='info')
         reload()
@@ -721,12 +722,12 @@ KillMode=control-group
         reload()
 
         def fatal_lines(since):
-            return [e for e in reports()[since:] if e.get('check') == 'log_has_no_fatal_lines' and e['type'] == 'failed']
-        wait(lambda: last('log/log_has_no_fatal_lines')['message'].startswith('none of 0 new lines in ' + log))
+            return [e for e in reports()[since:] if e.get('check') == 'log_has_no_fatal_lines' and e['type'] == 'event_occurred']
+        wait(lambda: last('log/log_has_no_fatal_lines')['message'] == 'no new log lines in ' + log)
         seen = len(reports())
         vm.console("printf 'INFO: started\\nFATAL: cannot open database\\n' >> " + log)
         found = wait(lambda: fatal_lines(seen))[0]
-        assert found['message'] == '1 new line in ' + log + ' contains "FATAL"' and found['body'].splitlines()[2] == 'FATAL: cannot open database', found
+        assert found['message'] == '1 new line in ' + log + ' contains "FATAL"' and found['body'].splitlines()[1] == 'FATAL: cannot open database', found
         assert not fatal_lines(seen)[1:]
         wait(lambda: last('log/log_has_no_fatal_lines')['status'] == 'ok')
         seen = len(reports())
@@ -754,11 +755,11 @@ KillMode=control-group
             'worker_still_writes': {'log_lines': {'journal_of_systemd_unit': 'mmwatchdog-writes-journal.service', 'fail_when_no_new_line_for': '4s'}, 'alert_severity': 'sos'},
             'unknown_unit': {'log_lines': {'journal_of_systemd_unit': 'mmwatchdog-no-such-unit.service', 'fail_when_a_new_line_contains': 'x'}, 'alert_severity': 'info'}})
         reload()
-        wait(lambda: last('journal/worker_log_has_no_fatal_lines')['message'].startswith('none of 0 new lines in the journal of mmwatchdog-writes-journal.service matches'))
+        wait(lambda: last('journal/worker_log_has_no_fatal_lines')['message'] == 'no new log lines in the journal of mmwatchdog-writes-journal.service')
         seen = len(reports())
         vm.console("printf 'INFO: FATAL: only at the start of a line\\nFATAL: lost the queue\\n' > " + pipe)
-        matched = wait(lambda: [e for e in reports()[seen:] if e.get('check') == 'worker_log_has_no_fatal_lines' and e['type'] == 'failed'])[0]
-        assert matched['message'] == '1 new line in the journal of mmwatchdog-writes-journal.service matches the regular expression ^(ERROR|FATAL): ' and 'FATAL: lost the queue' in matched['body'] and 'only at the start' not in matched['body'], matched
+        matched = wait(lambda: [e for e in reports()[seen:] if e.get('check') == 'worker_log_has_no_fatal_lines' and e['type'] == 'event_occurred'])[0]
+        assert matched['message'] == '1 new line in the journal of mmwatchdog-writes-journal.service matched the check pattern' and 'FATAL: lost the queue' in matched['body'] and 'only at the start' not in matched['body'], matched
         silent = wait(lambda: last('journal/worker_still_writes')['status'] == 'failed' and last('journal/worker_still_writes'), timeout=40)
         assert silent['message'].startswith('the journal of mmwatchdog-writes-journal.service got no new line for ') and silent['message'].endswith(' since the newest line (fails after 4s)'), silent
         vm.console("printf 'working again\\n' > " + pipe)
@@ -768,7 +769,7 @@ KillMode=control-group
         wait(lambda: last('journal/worker_log_has_no_fatal_lines')['status'] == 'ok')
         seen = len(reports())
         vm.console("{ printf 'FATAL: a long line '; head -c 6000 /dev/zero | tr '\\0' x; printf '\\n'; } > " + pipe)
-        long_line = wait(lambda: [e for e in reports()[seen:] if e.get('check') == 'worker_log_has_no_fatal_lines' and e['type'] == 'failed'])[0]
+        long_line = wait(lambda: [e for e in reports()[seen:] if e.get('check') == 'worker_log_has_no_fatal_lines' and e['type'] == 'event_occurred'])[0]
         assert 'FATAL: a long line xxxx' in long_line['body'], long_line
         assert last('journal/unknown_unit')['status'] == 'unknown' and last('journal/unknown_unit')['message'] == 'systemd unit mmwatchdog-no-such-unit.service not found', last('journal/unknown_unit')
         del groups['journal']

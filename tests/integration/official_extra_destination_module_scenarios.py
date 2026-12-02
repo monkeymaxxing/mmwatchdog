@@ -156,8 +156,9 @@ def suite(cli, status, state, events, wait, mark, alerts):
     )
 
     def texts(service, title):
-        """The texts of the accepted messages of one service whose first line ends with title."""
-        return [r['payload']['text'] for r in received(service) if r['http_status_code'] == 200 and r['payload']['text'].split('\n')[0].endswith(title)]
+        """The texts of the accepted messages of one service whose first line ends with title (or title + '</b>' for Telegram HTML)."""
+        suffix = title + '</b>' if service == 'telegram' else title
+        return [r['payload']['text'] for r in received(service) if r['http_status_code'] == 200 and r['payload']['text'].split('\n')[0].endswith(suffix)]
 
     start_destination_services_stand_in(['localhost'])
     try:
@@ -233,17 +234,17 @@ def suite(cli, status, state, events, wait, mark, alerts):
         assert sorted(texts('slack', title)) == sorted([MENTION + ' ' + as_slack_gets_it('Warning: ' + title, event['body']), 'Warning: ' + title]), (texts('slack', title), event)
         posted = [r for r in received('slack') if r['payload']['text'].startswith(MENTION)][0]
         assert posted['path'] == destination_services_stand_in.SLACK_WEBHOOK_PATH and posted['content_type'] == 'application/json' and list(posted['payload']) == ['text'], posted
-        # Telegram gets the same first line and the body as they are, for
-        # its chat.
+        # Telegram gets the bold title and the HTML-escaped body, with link previews disabled.
         sent = [r for r in received('telegram') if r['http_status_code'] == 200][0]
-        assert sent['payload'] == {'chat_id': chat, 'text': 'Warning: ' + title + '\n' + event['body'], 'link_preview_options': {'is_disabled': True}}, (sent, event)
+        escaped_body = event['body'].replace('&', '&amp;').replace('<', '&lt;').replace('>', '&gt;')
+        assert sent['payload'] == {'chat_id': chat, 'text': '<b>Warning: ' + title + '</b>\n' + escaped_body, 'parse_mode': 'HTML', 'link_preview_options': {'is_disabled': True}}, (sent, event)
         assert sent['path'] == '/bot' + token + '/sendMessage' and sent['content_type'] == 'application/json', sent
         vm.console('rm /var/tmp/mmwatchdog-fixture/chat-fail')
         title = node + ': chat_alert/shell is ok again'
         wait(lambda: len(texts('slack', title)) == 2 and len(texts('telegram', title)) == 1)
         recovered = next(e for e in events() if e.get('check_group') == 'chat_alert' and e['type'] == 'recovered')
-        assert texts('telegram', title) == ['Resolved warning: ' + title + '\n' + recovered['body']], (texts('telegram', title), recovered)
-        assert MENTION + ' ' + as_slack_gets_it('Resolved warning: ' + title, recovered['body']) in texts('slack', title), (texts('slack', title), recovered)
+        assert texts('telegram', title) == ['<b>Resolved: ' + title + '</b>\n' + recovered['body']], (texts('telegram', title), recovered)
+        assert MENTION + ' ' + as_slack_gets_it('Resolved: ' + title, recovered['body']) in texts('slack', title), (texts('slack', title), recovered)
         mark('the official extra modules slack and telegram deliver a check\'s failure and its recovery, with the alert\'s severity in front of the title, Warning for the failure and Resolved warning for the recovery: Slack gets the mention and that line, and below it the body in a code block, with &, <, and > written as Slack asks, and a destination that takes only the title gets that line; Telegram gets the line and the body as plain text for its chat')
 
         def send_notice(title, name, *more, code=0):
@@ -261,7 +262,7 @@ def suite(cli, status, state, events, wait, mark, alerts):
         assert texts('slack', title) == [MENTION + ' ' + as_slack_gets_it('Info: ' + node + ': ' + title, 'Sent by the acceptance suite.')], texts('slack', title)
         sent = send_notice(title, 'on_call_phone')
         assert sent.stdout == 'Notice sent to the destination on_call_phone:\n  on_call_phone   delivered\n', sent.stdout
-        assert texts('telegram', title) == ['Info: ' + node + ': ' + title], texts('telegram', title)
+        assert texts('telegram', title) == ['<b>Info: ' + node + ': ' + title + '</b>'], texts('telegram', title)
         # A webhook that was removed: Slack refuses the message, and the
         # command and the status say why, without the webhook's address. MMWatchdog
         # reads the file for every delivery, so the queued notice goes out
@@ -353,13 +354,13 @@ def on_call_scenarios(cli, status, state, events, wait, mark, send_notice, serve
     tag = 'mmwatchdog_fleet_' + fleet_incident_key
     keys = {'token': destination_services_stand_in.PUSHOVER_APPLICATION_TOKEN, 'user': destination_services_stand_in.PUSHOVER_USER_OR_GROUP_KEY}
     emergency = pushover_messages(failing)[0]
-    assert emergency == dict(keys, priority=2, title=failing, message=failed['body'], monospace=1, retry=300, expire=3600, tags=tag), (emergency, failed)
+    assert emergency == dict(keys, priority=2, title=failing, message=failed['body'], retry=300, expire=3600, tags=tag), (emergency, failed)
     requests = accepted('pushover')
     stops = [i for i, r in enumerate(requests) if r['path'] == '/1/receipts/cancel_by_tag/' + tag + '.json']
     recoveries = [i for i, r in enumerate(requests) if r['path'] == '/1/messages.json' and r['payload'].get('title') == resolved]
     assert stops and stops[0] < recoveries[0], requests
     assert requests[stops[0]]['content_type'] == 'application/x-www-form-urlencoded' and requests[stops[0]]['payload'] == {'token': destination_services_stand_in.PUSHOVER_APPLICATION_TOKEN}, requests[stops[0]]
-    assert requests[recoveries[0]]['payload'] == dict(keys, priority=0, title=resolved, message=recovered['body'], monospace=1), (requests[recoveries[0]], recovered)
+    assert requests[recoveries[0]]['payload'] == dict(keys, priority=0, title=resolved, message=recovered['body']), (requests[recoveries[0]], recovered)
     # Discord: both messages through the webhook.
     for title, event in [(failing, failed), (resolved, recovered)]:
         posted = discord_messages(title)[0]

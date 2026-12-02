@@ -60,11 +60,41 @@ func (s *CPUSampler) Observe(ctx context.Context, c Check, read func(context.Con
 	}
 	o := MeasurementObservation(c, map[string]Measurement{measurement: {value, "percent"}}, nil)
 	o.SampleWindow = current.At.Sub(previous.At)
-	o.Message += fmt.Sprintf(" over %.3fs", o.SampleWindow.Seconds())
+	o.Message += " over " + formatSampleWindow(o.SampleWindow)
 	if o.Status == "failed" {
 		o.Details = primitives.CommandsThatUsedTheMostCPU(previous, current)
 	}
 	return o
+}
+
+// formatSampleWindow formats a sampling duration cleanly for human messages
+// (e.g. "200ms", "30s", "1m", "1m 30s").
+func formatSampleWindow(d time.Duration) string {
+	if d < time.Second {
+		ms := d.Round(time.Millisecond).Milliseconds()
+		if ms < 1 {
+			ms = 1
+		}
+		return fmt.Sprintf("%dms", ms)
+	}
+	d = d.Round(time.Second)
+	if d < time.Minute {
+		return fmt.Sprintf("%ds", int(d.Seconds()))
+	}
+	if d < time.Hour {
+		m := int(d / time.Minute)
+		s := int((d % time.Minute) / time.Second)
+		if s == 0 {
+			return fmt.Sprintf("%dm", m)
+		}
+		return fmt.Sprintf("%dm %ds", m, s)
+	}
+	h := int(d / time.Hour)
+	m := int((d % time.Hour) / time.Minute)
+	if m == 0 {
+		return fmt.Sprintf("%dh", h)
+	}
+	return fmt.Sprintf("%dh %dm", h, m)
 }
 
 // Measure returns the percent of CPU time that was in use since the
@@ -477,26 +507,98 @@ func applyLimits(c Check, o Observation, names []string, unavailable map[string]
 			}
 			return "unknown", reason
 		}
-		text := name + " is " + primitives.FormatReading(reading.Value)
+		label, suffix := humanMeasurement(name, reading.Unit)
+		text := label + " is " + primitives.FormatReading(reading.Value) + suffix
 		limits := []string{}
 		if hasAbove {
-			limits = append(limits, "above "+formatLimit(above))
+			limits = append(limits, "limit: "+formatLimit(above)+suffix)
 			if reading.Value > above {
 				status = "failed"
 			}
 		}
 		if hasBelow {
-			limits = append(limits, "below "+formatLimit(below))
+			limits = append(limits, "minimum: "+formatLimit(below)+suffix)
 			if reading.Value < below {
 				status = "failed"
 			}
 		}
 		if len(limits) > 0 {
-			text += " (fails " + strings.Join(limits, ", ") + ")"
+			text += " (" + strings.Join(limits, ", ") + ")"
 		}
 		parts = append(parts, text)
 	}
 	return status, strings.Join(parts, "; ")
+}
+
+type measurementDisplay struct {
+	label, suffix string
+}
+
+var coreMeasurementDisplays = map[string]measurementDisplay{
+	"cpu_used_percent":                               {"CPU used", "%"},
+	"memory_used_percent":                            {"Memory used", "%"},
+	"swap_used_percent":                              {"Swap used", "%"},
+	"io_wait_percent":                                {"I/O wait", "%"},
+	"memory_pressure_percent":                        {"Memory pressure", "%"},
+	"open_files_used_percent":                        {"Open files used", "%"},
+	"load_average_1m":                                {"1-minute load average", ""},
+	"load_average_5m":                                {"5-minute load average", ""},
+	"load_average_15m":                               {"15-minute load average", ""},
+	"load_average_1m_per_core":                       {"1-minute load per core", ""},
+	"load_average_5m_per_core":                       {"5-minute load per core", ""},
+	"load_average_15m_per_core":                      {"15-minute load per core", ""},
+	"space_used_percent":                             {"Disk space used", "%"},
+	"space_free_gib":                                 {"Free disk space", " GiB"},
+	"inodes_used_percent":                            {"Inodes used", "%"},
+	"disk_device_busy_percent":                       {"Disk busy", "%"},
+	"read_mib_per_second":                            {"Disk read", " MiB/s"},
+	"write_mib_per_second":                           {"Disk write", " MiB/s"},
+	"link_speed_mbit_per_second":                     {"Link speed", " Mbit/s"},
+	"received_mbit_per_second":                       {"Received", " Mbit/s"},
+	"sent_mbit_per_second":                           {"Sent", " Mbit/s"},
+	"memory_mib":                                     {"Memory used", " MiB"},
+	"memory_used_mib":                                {"Memory used", " MiB"},
+	"process_count":                                  {"Processes", ""},
+	"highest_temperature_celsius":                    {"Temperature", " °C"},
+	"round_trip_milliseconds":                        {"Round-trip time", " ms"},
+	"connections_used_percent":                       {"Connections used", "%"},
+	"replication_lag_seconds":                        {"Replication lag", "s"},
+	"transaction_ids_used_before_wraparound_percent": {"Transaction IDs used", "%"},
+	"cache_hit_percent":                              {"Cache hit rate", "%"},
+	"wal_archive_lag_seconds":                        {"WAL archive lag", "s"},
+	"innodb_history_list_length":                     {"InnoDB history list length", ""},
+	"latest_backup_age_hours":                        {"Latest backup age", " hours"},
+	"database_size_mib":                              {"Database size", " MiB"},
+	"write_ahead_log_size_mib":                       {"Write-ahead log size", " MiB"},
+	"file_age_minutes":                               {"File age", " min"},
+	"file_age_hours":                                 {"File age", " hours"},
+	"file_age_days":                                  {"File age", " days"},
+	"file_size_mib":                                  {"File size", " MiB"},
+	"cache_used_percent":                             {"Cache used", "%"},
+	"current_connections":                            {"Current connections", ""},
+	"cached_items":                                   {"Cached items", ""},
+	"cache_hits_per_second":                          {"Cache hits", "/s"},
+	"cache_misses_per_second":                        {"Cache misses", "/s"},
+	"cache_evictions_per_second":                     {"Cache evictions", "/s"},
+}
+
+func humanMeasurement(name, unit string) (label, suffix string) {
+	if d, ok := coreMeasurementDisplays[name]; ok {
+		return d.label, d.suffix
+	}
+	label = strings.ReplaceAll(name, "_", " ")
+	if label != "" {
+		label = strings.ToUpper(label[:1]) + label[1:]
+	}
+	switch unit {
+	case "", "count", "load", "load per core":
+		suffix = ""
+	case "percent":
+		suffix = "%"
+	default:
+		suffix = " " + unit
+	}
+	return label, suffix
 }
 
 // formatLimit writes a limit as the configuration states it.

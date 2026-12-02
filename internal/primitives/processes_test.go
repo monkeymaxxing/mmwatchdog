@@ -224,7 +224,7 @@ func TestTheProcessesOfASystemdUnit(t *testing.T) {
 	// systemd_unit_resource counts them.
 	count := checksandalerts.Check{Inputs: &checksandalerts.SystemdUnitResource{SystemdUnit: "myapp.service", Resource: "processes"}, FailWhenMeasurementAbove: map[string]float64{"process_count": 2}}
 	count.AlertSeverity = "warn"
-	if o := checksandalerts.ObserveCheck(testhelpers.TestContext(t), count); o.Status != "failed" || o.Message != "process_count is 3 (fails above 2)" || o.Measurements["process_count"] != (checksandalerts.Measurement{Value: 3, Unit: "processes"}) {
+	if o := checksandalerts.ObserveCheck(testhelpers.TestContext(t), count); o.Status != "failed" || o.Message != "Processes is 3 (limit: 2)" || o.Measurements["process_count"] != (checksandalerts.Measurement{Value: 3, Unit: "processes"}) {
 		t.Fatal(o)
 	}
 

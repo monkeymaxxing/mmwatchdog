@@ -47,23 +47,21 @@ def deliver_alert(alert, inputs, file_contents):
     # primitive http_request never writes an address into an error.
     send_message_url = bot_api_server_url.removesuffix("/") + "/bot" + bot_token + "/sendMessage"
 
-    # The message is the alert's title with its severity in front, such as
-    # "SOS: app-1: myapp/http failed", and, below it, the alert's body. MMWatchdog
-    # writes both. An alert for a destination that takes only the title has
-    # no body. The text goes out as it is: the request names no parse mode,
-    # so Telegram formats nothing.
-    text = alert["title_with_alert_severity"]
-    if "body" in alert:
-        text += "\n" + alert["body"]
+    # The message puts the alert's title with its severity in front in bold
+    # HTML, and the alert's body below it. Plain title and body are truncated
+    # and HTML-escaped before assembling the HTML so truncation never splits
+    # an HTML tag or entity, including on the shorter retry path.
+    title = alert["title_with_alert_severity"]
+    body = alert.get("body", "")
 
-    response = send_at_most(MOST_CHARACTERS_OF_A_MESSAGE, text, inputs["chat_id"], send_message_url)
+    response = send_at_most(MOST_CHARACTERS_OF_A_MESSAGE, title, body, inputs["chat_id"], send_message_url)
 
     # Telegram counts characters as this module does, also emoji: it took
     # 4,096 characters with emoji in MMWatchdog's real service test. Should
-    # Telegram still answer that a text is too long, half the length always
-    # fits, so the alert arrives instead of failing at every attempt.
+    # Telegram still answer that a text is too long, rebuilding the HTML from
+    # plain text at half the length always fits without breaking markup.
     if not response.error and "message is too long" in description_of(telegram_said(response)):
-        response = send_at_most(MOST_CHARACTERS_OF_A_MESSAGE // 2, text, inputs["chat_id"], send_message_url)
+        response = send_at_most(MOST_CHARACTERS_OF_A_MESSAGE // 2, title, body, inputs["chat_id"], send_message_url)
     if response.error:
         return failed("MMWatchdog could not send the message to Telegram: " + response.error)
 
@@ -87,17 +85,61 @@ def description_of(answer):
         return ""
     return description
 
-def send_at_most(most_characters, text, chat_id, send_message_url):
-    """Sends the first characters of the text, up to the number given, and marks a cut with "…"."""
-    all_characters = characters(text)
-    if len(all_characters) > most_characters:
-        text = "".join(all_characters[:most_characters - 1]) + "…"
+def escape_html_char(ch):
+    if ch == "&":
+        return ("&amp;", 5)
+    if ch == "<":
+        return ("&lt;", 4)
+    if ch == ">":
+        return ("&gt;", 4)
+    return (ch, 1)
+
+def fit_escaped(plain, max_chars):
+    """Escapes plain text for Telegram HTML, truncating on a plain character
+    boundary so the escaped output has at most max_chars Unicode characters and
+    never splits an HTML entity."""
+    if max_chars <= 0:
+        return ""
+    escaped = [escape_html_char(ch) for ch in characters(plain)]
+    total = 0
+    for _, count in escaped:
+        total += count
+    if total <= max_chars:
+        return "".join([text for text, _ in escaped])
+    if max_chars == 1:
+        return "…"
+    out = []
+    used = 0
+    limit = max_chars - 1
+    for text, count in escaped:
+        if used + count > limit:
+            break
+        out.append(text)
+        used += count
+    return "".join(out) + "…"
+
+def build_html_message(title, body, most_characters):
+    """Builds a valid Telegram HTML message within most_characters."""
+    title_budget = most_characters - 7  # <b></b>
+    if title_budget > 512:
+        title_budget = 512
+    header = "<b>" + fit_escaped(title, title_budget) + "</b>"
+    if body == "":
+        return header
+    body_budget = most_characters - len(characters(header)) - 1  # newline
+    if body_budget <= 0:
+        return header
+    return header + "\n" + fit_escaped(body, body_budget)
+
+def send_at_most(most_characters, title, body, chat_id, send_message_url):
+    """Builds and sends valid Telegram HTML up to most_characters."""
+    text = build_html_message(title, body, most_characters)
     return http_request(
         method = "POST",
         url = send_message_url,
         headers = {"Content-Type": "application/json"},
         # Telegram would add a preview of the first web address in the text.
-        body = json.encode({"chat_id": chat_id, "text": text, "link_preview_options": {"is_disabled": True}}),
+        body = json.encode({"chat_id": chat_id, "text": text, "parse_mode": "HTML", "link_preview_options": {"is_disabled": True}}),
     )
 
 def telegram_said(response):

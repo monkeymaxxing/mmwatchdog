@@ -107,12 +107,12 @@ KillMode=control-group
         cpu = state('resources/cpu')['last_observation']
         assert cpu['measurements']['cpu_used_percent']['unit'] == 'percent' and 10 < cpu['measurements']['cpu_used_percent']['value'] <= 100, cpu
         # A check without a limit names each reading; a CPU reading adds its sample window.
-        assert cpu['message'].startswith('cpu_used_percent is ') and ' over ' in cpu['message'] and 'fails' not in cpu['message'], cpu
+        assert cpu['message'].startswith('CPU used is ') and ' over ' in cpu['message'] and 'limit:' not in cpu['message'], cpu
         assert state('resources/memory')['last_observation']['measurements']['memory_used_mib']['unit'] == 'MiB'
         memory = state('node_memory/node_resource')['last_observation']
-        assert memory['message'].startswith('memory_used_percent is ') and memory['measurements']['memory_used_percent']['unit'] == 'percent', memory
+        assert memory['message'].startswith('Memory used is ') and memory['measurements']['memory_used_percent']['unit'] == 'percent', memory
         filesystem = state('root_filesystem/node_filesystem')['last_observation']
-        assert filesystem['message'].startswith('space_used_percent is ') and '; inodes_used_percent is ' in filesystem['message'] and '; space_free_gib is ' in filesystem['message'], filesystem
+        assert filesystem['message'].startswith('Disk space used is ') and '; Inodes used is ' in filesystem['message'] and '; Free disk space is ' in filesystem['message'], filesystem
         space, free = (filesystem['measurements'][name] for name in ['space_used_percent', 'space_free_gib'])
         assert space['unit'] == 'percent' and 0 < space['value'] < 100, space
         assert free['unit'] == 'GiB' and free['value'] > 0, free
@@ -182,8 +182,8 @@ KillMode=control-group
         wait(lambda: state('resources/cpu_limit')['failure_incident'].get('incident_id') and state('resources/memory_limit')['failure_incident'].get('incident_id'))
         evidence = state('resources/cpu_limit')['failure_incident']['evidence']['observation']
         assert evidence['measurements']['cpu_used_percent']['value'] > 1 and evidence['sample_window_ns'] > 0
-        assert evidence['message'].startswith('cpu_used_percent is ') and ' (fails above 1) over ' in evidence['message'], evidence
-        assert ' (fails above 1)' in state('resources/memory_limit')['failure_incident']['evidence']['observation']['message']
+        assert evidence['message'].startswith('CPU used is ') and '% (limit: 1%) over ' in evidence['message'], evidence
+        assert ' MiB (limit: 1 MiB)' in state('resources/memory_limit')['failure_incident']['evidence']['observation']['message']
         assert 'MiB' in cli('status resources', 1).stdout
         mark('explicit CPU and memory limits create incidents with the readings, the limit in the message, and CPU sample windows, while checks that only record stay healthy')
 
@@ -225,12 +225,12 @@ KillMode=control-group
         assert absent['message'] == 'the file does not exist or is not a regular file', absent
         vm.console("printf 'backup data\\n' > /var/tmp/mmwatchdog-fixture/backup.part; test -s /var/tmp/mmwatchdog-fixture/backup.part && mv /var/tmp/mmwatchdog-fixture/backup.part /var/tmp/mmwatchdog-fixture/backup.data && touch /var/tmp/mmwatchdog-fixture/backup.complete")
         fresh = json.loads(cli('check-now backup_receipt --json', 0).stdout)['file_age']
-        assert fresh['message'] == 'age_minutes is 0 (fails above 60); the module reported: the file is 0 minutes old', fresh
+        assert fresh['message'] == 'Age minutes is 0 minutes (limit: 60 minutes); the module reported: the file is 0 minutes old', fresh
         assert fresh['measurements']['age_minutes'] == {'value': 0, 'unit': 'minutes'}, fresh
         vm.console("touch -d '2 hours ago' /var/tmp/mmwatchdog-fixture/backup.complete")
         stale = json.loads(cli('check-now backup_receipt --json', 1).stdout)['file_age']
         assert stale['status'] == 'failed' and stale['measurements']['age_minutes']['value'] >= 120, stale
-        assert ' (fails above 60); the module reported: the file is ' in stale['message'], stale
+        assert ' minutes (limit: 60 minutes); the module reported: the file is ' in stale['message'], stale
         vm.console("touch -d '5 minutes' /var/tmp/mmwatchdog-fixture/backup.complete")
         future = json.loads(cli('check-now backup_receipt --json', 3).stdout)['file_age']
         assert future['status'] == 'unknown'

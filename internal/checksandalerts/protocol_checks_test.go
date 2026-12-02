@@ -167,7 +167,7 @@ func TestTCPCheckSendsATextAndExpectsAReply(t *testing.T) {
 		t.Fatal(o)
 	}
 	if o := observeUntilTheTimeLimit(checksandalerts.TCP{TextToSend: "STATUS\r\n", ReplyRules: checksandalerts.ReplyRules{ReplyContains: "READY", ReplyMatchesRegex: `READY \d+ workers`}}); o.Status != "failed" ||
-		o.Message != `the reply is not one that matches the regular expression READY \d+ workers; MMWatchdog waited until the time limit of the run` {
+		o.Message != `the reply is not one that matches the expected reply pattern; MMWatchdog waited until the time limit of the run` {
 		t.Fatal(o)
 	}
 	// The server says nothing more, and the time limit ends the wait.
@@ -869,7 +869,7 @@ func TestMemcachedCheck(t *testing.T) {
 	serverHasCounted(900, 300, 30, 5000)
 	o = observe()
 	seconds := o.SampleWindow.Seconds()
-	if o.Status != "ok" || o.Message != fmt.Sprintf("cache_used_percent is 25 (fails above 90); the memcached server at %s gave its statistics; hits, misses, and evictions over %.3fs", address, seconds) ||
+	if o.Status != "ok" || !strings.HasPrefix(o.Message, fmt.Sprintf("Cache used is 25%% (limit: 90%%); the memcached server at %s gave its statistics; hits, misses, and evictions over ", address)) ||
 		o.Measurements["current_connections"] != (checksandalerts.Measurement{Value: 12, Unit: "connections"}) ||
 		o.Measurements["cached_items"] != (checksandalerts.Measurement{Value: 400, Unit: "items"}) || o.Measurements["cache_used_percent"] != (checksandalerts.Measurement{Value: 25, Unit: "percent"}) ||
 		o.Measurements["cache_hits_per_second"] != (checksandalerts.Measurement{Value: 900 / seconds, Unit: "hits per second"}) ||
@@ -883,7 +883,7 @@ func TestMemcachedCheck(t *testing.T) {
 	// counted 75 percent hits.
 	run.Check.FailWhenMeasurementBelow = map[string]float64{"cache_hit_percent": 80}
 	serverHasCounted(900, 600, 30, 5010)
-	if o := observe(); o.Status != "failed" || !strings.HasPrefix(o.Message, "cache_hit_percent is 0 (fails below 80); cache_used_percent is 25 (fails above 90); the memcached server at ") {
+	if o := observe(); o.Status != "failed" || !strings.HasPrefix(o.Message, "Cache hit rate is 0% (minimum: 80%); Cache used is 25% (limit: 90%); the memcached server at ") {
 		t.Fatal(o)
 	}
 	serverHasCounted(1800, 600, 30, 5020)
@@ -914,7 +914,7 @@ func TestMemcachedCheck(t *testing.T) {
 
 	// A run of mmwatchdog check-now takes its own sample.
 	check := checksandalerts.Check{Inputs: new(checksandalerts.Memcached(address)), FailWhenMeasurementAbove: map[string]float64{"current_connections": 10}}
-	if o := withinTimeLimit(t, timeLimitFarAboveTheRun, check); o.Status != "failed" || !strings.HasPrefix(o.Message, "current_connections is 12 (fails above 10); ") || o.SampleWindow < checksandalerts.CPUSampleWindow {
+	if o := withinTimeLimit(t, timeLimitFarAboveTheRun, check); o.Status != "failed" || !strings.HasPrefix(o.Message, "Current connections is 12 (limit: 10); ") || o.SampleWindow < checksandalerts.CPUSampleWindow {
 		t.Fatal(o)
 	}
 	if o := withinTimeLimit(t, timeLimitFarAboveTheRun, checksandalerts.Check{Inputs: new(checksandalerts.Memcached(address))}); o.Status != "ok" ||

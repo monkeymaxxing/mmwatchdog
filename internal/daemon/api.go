@@ -377,6 +377,7 @@ func (d *Daemon) maintenance(w http.ResponseWriter, r *http.Request) {
 		Reason                           string                   `json:"reason"`
 		User                             string                   `json:"user"`
 		WithoutMaintenanceOnAndOffAlerts bool                     `json:"without_maintenance_on_and_off_alerts"`
+		WithoutRebootAlert               bool                     `json:"without_reboot_alert"`
 	}
 	b, e := io.ReadAll(io.LimitReader(r.Body, 4097))
 	if e != nil || len(b) > 4096 {
@@ -447,7 +448,7 @@ func (d *Daemon) maintenance(w http.ResponseWriter, r *http.Request) {
 		} else {
 			// Every check group of the command gets the same end time, and the
 			// command sends one alert.
-			window := checksandalerts.Window{Until: now.Add(duration), Reason: req.Reason, User: req.User, WithoutMaintenanceOnAndOffAlerts: req.WithoutMaintenanceOnAndOffAlerts}
+			window := checksandalerts.Window{Until: now.Add(duration), Reason: req.Reason, User: req.User, WithoutMaintenanceOnAndOffAlerts: req.WithoutMaintenanceOnAndOffAlerts, WithoutRebootAlert: req.WithoutRebootAlert}
 			for _, name := range names {
 				candidate.Maintenance[name] = window
 			}

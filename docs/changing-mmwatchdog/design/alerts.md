@@ -78,7 +78,8 @@ Every alert is one event with a common shape, whatever the destination:
 | Type | Sent when |
 | --- | --- |
 | `failed`, `recovered` | A failure incident opens or resolves |
-| `cannot_check`, `can_check_again` | MMWatchdog cannot observe a check for its confirmation period, or produces the first known observation again |
+| `event_occurred` | A one-shot event check (`log_lines` new-line match or `out_of_memory_kills`) detects a new event; no recovery alert follows when the burst cooldown ends |
+| `cannot_check`, `can_check_again` | MMWatchdog cannot observe a check for its cannot-check confirmation period, or produces the first known observation again |
 | `failure_alert_severity_raised`, `cannot_check_alert_severity_raised` | An announced failure or cannot-check incident is [raised](#alert-severity) to a higher severity |
 | `closed_without_recovery` | A configuration change or a forgotten node closes an announced incident without claiming recovery, or the hub [sets a finding aside](fleet.md#set-a-finding-aside) |
 | `exact_finding_changed` | The [exact finding](checks.md#exact-findings) of an announced, open finding changed, such as after a package moved to another affected version |
@@ -250,8 +251,8 @@ Warning: web-3 rebooted
 
 | `alert_severity` | Label | Label of an alert that resolves an incident | Label of an alert that closes an incident without recovery |
 | --- | --- | --- | --- |
-| `info` | `Info` | `Resolved info` | `Closed info` |
-| `warn` | `Warning` | `Resolved warning` | `Closed warning` |
+| `info` | `Info` | `Cleared` | `Closed info` |
+| `warn` | `Warning` | `Resolved` | `Closed warning` |
 | `sos` | `SOS` | `Resolved SOS` | `Closed SOS` |
 
 - An alert resolves an incident when its type is `recovered` or

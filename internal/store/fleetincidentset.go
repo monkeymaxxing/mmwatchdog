@@ -158,8 +158,8 @@ func (set IncidentSet) openIncidents(tx *sql.Tx, members []checksandalerts.Event
 		e = tx.QueryRow("SELECT state, alert_severity FROM fleet_incident_set WHERE "+inSet+" AND reporter=? AND incident_id=?", set.with(m.Node, m.Incident)...).Scan(&state, &severity)
 		switch {
 		case e == sql.ErrNoRows:
-			_, e = tx.Exec(`INSERT INTO fleet_incident_set(destination,alert_source,reporter,incident_id,incident_key,check_group,check_name,finding,node,opened,alert_severity,state,changed) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-				set.with(m.Node, m.Incident, key, m.CheckGroup, m.Check, m.Finding, checksandalerts.AlertNode(m, hub), m.At.UnixNano(), m.AlertSeverity, FleetIncidentOpen, now.UnixNano())...)
+			_, e = tx.Exec(`INSERT INTO fleet_incident_set(destination,alert_source,reporter,incident_id,incident_key,check_group,check_name,finding,node,opened,alert_severity,state,changed,alert_text) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+				set.with(m.Node, m.Incident, key, m.CheckGroup, m.Check, m.Finding, checksandalerts.AlertNode(m, hub), m.At.UnixNano(), m.AlertSeverity, FleetIncidentOpen, now.UnixNano(), alertTextColumn(m.AlertText))...)
 			kept = append(kept, m)
 		case e == nil && state == FleetIncidentOpen:
 			if higher := config.HigherSeverity(severity, m.AlertSeverity); higher != severity {
@@ -645,6 +645,9 @@ func (c keyClosing) closingAlert(closedNow []checksandalerts.Event, cause checks
 	latest := ""
 	if cause.ID != "" {
 		e.At, latest = cause.At, cause.Message
+		if cause.AlertText != nil {
+			e.AlertText = cause.AlertText.Clone()
+		}
 	}
 	e.NodeCount = len(c.closed.nodes)
 	e.Nodes = c.closed.nodes[:min(len(c.closed.nodes), CombinedNames)]
@@ -676,10 +679,11 @@ func closingTitle(readable string, about checksandalerts.Event, nodes []string, 
 		return parts, was
 	}
 	covered := fmt.Sprintf(" on the %d nodes that this alert covered", len(nodes)+more)
+	subject := checksandalerts.SubjectTitleParts(about)
 	if change == "closed_without_recovery" {
-		return []checksandalerts.TitlePart{{Text: about.AboutCheck() + " incidents closed" + covered + ", maybe not fixed"}}, was
+		return append(subject, checksandalerts.WordsTitlePart(" incidents closed"+covered+", maybe not fixed")), was
 	}
-	return []checksandalerts.TitlePart{{Text: about.AboutCheck() + " is ok again" + covered}}, was
+	return append(subject, checksandalerts.WordsTitlePart(" is ok again"+covered)), was
 }
 
 // sentWithoutTheHub is what a joined node's direct failure, raise, or
@@ -1156,14 +1160,14 @@ func reconcileNodeIncidents(tx *sql.Tx, changes map[string]ReportedIncidents, hu
 				if opened.IsZero() {
 					opened = r.Sent
 				}
-				_, e = tx.Exec(`INSERT INTO fleet_node_incidents(reporter,incident_id,incident_key,node,check_group,check_name,finding,exact_finding,exact_finding_sequence,alert_severity,opened,reminder_eligible,send_alerts_only_to_destinations) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-					reporter, id, checksandalerts.ReadableFleetIncidentKey(m, checksandalerts.IncidentKind(m.Type), hub), checksandalerts.AlertNode(m, hub), m.CheckGroup, m.Check, m.Finding, m.ExactFinding, m.ExactFindingSequence, m.AlertSeverity, opened.UnixNano(), r.ReminderEligible[id], destinationsColumn(m.SendAlertsOnlyToDestinations))
+				_, e = tx.Exec(`INSERT INTO fleet_node_incidents(reporter,incident_id,incident_key,node,check_group,check_name,finding,exact_finding,exact_finding_sequence,alert_severity,opened,reminder_eligible,send_alerts_only_to_destinations,alert_text) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+					reporter, id, checksandalerts.ReadableFleetIncidentKey(m, checksandalerts.IncidentKind(m.Type), hub), checksandalerts.AlertNode(m, hub), m.CheckGroup, m.Check, m.Finding, m.ExactFinding, m.ExactFindingSequence, m.AlertSeverity, opened.UnixNano(), r.ReminderEligible[id], destinationsColumn(m.SendAlertsOnlyToDestinations), alertTextColumn(m.AlertText))
 			} else {
 				// An incident's severity only rises, and a report sent before a
 				// raise can arrive after the raise's alert: it never lowers the
 				// severity, which would let a set-aside entry cover an sos.
-				_, e = tx.Exec(`UPDATE fleet_node_incidents SET alert_severity=?, reminder_eligible=?, exact_finding=CASE WHEN ?>=exact_finding_sequence THEN ? ELSE exact_finding END, exact_finding_sequence=MAX(exact_finding_sequence,?), send_alerts_only_to_destinations=? WHERE reporter=? AND incident_id=?`,
-					config.HigherSeverity(held.severity, m.AlertSeverity), r.ReminderEligible[id], m.ExactFindingSequence, m.ExactFinding, m.ExactFindingSequence, destinationsColumn(m.SendAlertsOnlyToDestinations), reporter, id)
+				_, e = tx.Exec(`UPDATE fleet_node_incidents SET alert_severity=?, reminder_eligible=?, exact_finding=CASE WHEN ?>=exact_finding_sequence THEN ? ELSE exact_finding END, exact_finding_sequence=MAX(exact_finding_sequence,?), send_alerts_only_to_destinations=?, alert_text=CASE WHEN ?!='' THEN ? ELSE alert_text END WHERE reporter=? AND incident_id=?`,
+					config.HigherSeverity(held.severity, m.AlertSeverity), r.ReminderEligible[id], m.ExactFindingSequence, m.ExactFinding, m.ExactFindingSequence, destinationsColumn(m.SendAlertsOnlyToDestinations), alertTextColumn(m.AlertText), alertTextColumn(m.AlertText), reporter, id)
 			}
 			if e != nil {
 				return nil, nil, e
@@ -1301,8 +1305,8 @@ func (set IncidentSet) reconcile(tx *sql.Tx, name string, destinations map[strin
 		add := func(id string, m checksandalerts.Event, sent []string, state int, grouped bool) (string, error) {
 			held[id] = row{id: id, state: state}
 			key := checksandalerts.ReadableFleetIncidentKey(m, checksandalerts.IncidentKind(m.Type), hub)
-			_, e := tx.Exec(`INSERT INTO fleet_incident_set(destination,alert_source,reporter,incident_id,incident_key,check_group,check_name,finding,node,opened,alert_severity,state,changed,grouped_by_exact_finding) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-				set.with(reporter, id, key, m.CheckGroup, m.Check, m.Finding, checksandalerts.AlertNode(m, hub), r.Sent.UnixNano(), config.HighestSeverity(sent), state, now.UnixNano(), grouped)...)
+			_, e := tx.Exec(`INSERT INTO fleet_incident_set(destination,alert_source,reporter,incident_id,incident_key,check_group,check_name,finding,node,opened,alert_severity,state,changed,grouped_by_exact_finding,alert_text) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+				set.with(reporter, id, key, m.CheckGroup, m.Check, m.Finding, checksandalerts.AlertNode(m, hub), r.Sent.UnixNano(), config.HighestSeverity(sent), state, now.UnixNano(), grouped, alertTextColumn(m.AlertText))...)
 			if e != nil {
 				return "", e
 			}

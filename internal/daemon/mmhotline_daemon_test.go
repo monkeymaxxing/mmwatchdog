@@ -278,10 +278,10 @@ func TestMMHotlineFleetIncidentKeys(t *testing.T) {
 	for title, want := range map[string][2]string{
 		"app-5 stopped reporting to the MMWatchdog fleet hub":     {"node_reports stopped reporting", "sos"},
 		"app-6 cannot reach the MMWatchdog fleet hub":             {"node_reports/to_hub failed", "sos"},
-		"app-7: MMWatchdog cannot check myapp/http":               {"myapp/http cannot check", "warn"},
+		"app-7: Monitoring could not check myapp/http":            {"myapp/http cannot check", "warn"},
 		"app-5 reports to the MMWatchdog fleet hub again":         {"node_reports stopped reporting", "resolved-sos"},
 		"Reports from app-6 reach the MMWatchdog fleet hub again": {"node_reports/to_hub failed", "resolved-sos"},
-		"app-7: MMWatchdog can check myapp/http again":            {"myapp/http cannot check", "resolved-warn"},
+		"app-7: Monitoring is checking myapp/http again":          {"myapp/http cannot check", "resolved-warn"},
 	} {
 		if a, ok := got[title]; !ok || a["sender_incident_key"] != incidentKeyFor(hub, want[0]) || a["severity"] != want[1] {
 			t.Errorf("%q: %+v, want %v", title, a, want)

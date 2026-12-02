@@ -502,7 +502,7 @@ The second command ends only the whole-node window, and says so:
 The maintenance for every check group on this node is off. Alerts, restarts and recovery commands resume after fresh checks. A check group that has its own maintenance window stays in maintenance until that window ends.
 ```
 
-- `mmwatchdog maintenance on CHECK_GROUP [CHECK_GROUP ...] --for DURATION [--reason TEXT] [--without-maintenance-on-and-off-alerts]`
+- `mmwatchdog maintenance on CHECK_GROUP [CHECK_GROUP ...] --for DURATION [--reason TEXT] [--without-maintenance-on-and-off-alerts] [--without-reboot-alert]`
   covers the named check groups; `--every-check-group` in place of the names
   covers every check group on the node, including check groups a reload adds
   during the window. Each check group has its own window, and one command
@@ -558,6 +558,12 @@ status and event JSON expose.
 Status says that maintenance start and end are not announced.
 Event creation uses the window's stored choice, so the maintenance end
 stays quiet after a daemon restart.
+
+`--without-reboot-alert` on `maintenance on` suppresses the node's `rebooted`
+alert notification while the window is active, even when the window covers only
+named check groups rather than `--every-check-group`. The `rebooted` event is
+still recorded locally in the event history. The window stores the boolean
+`without_reboot_alert`, which status and event JSON expose.
 
 Joined nodes report the window and events to the hub for inspection but
 queue no maintenance-start or maintenance-end alert.

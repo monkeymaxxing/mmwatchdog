@@ -79,7 +79,11 @@ func ReadingsRoom(encodedBytes int, every time.Duration) int {
 // ReportedCheckOf is what a report says about one check, or about one failed
 // unit of an every_systemd_unit check.
 func ReportedCheckOf(st incidents.CheckStatus) ReportedCheck {
-	rc := ReportedCheck{State: st.State, Message: primitives.Clip(st.Explanation(), 1024), SendAlertsOnlyToDestinations: st.SendAlertsOnlyToDestinations}
+	whatIsChecked := ""
+	if st.AlertText != nil {
+		whatIsChecked = st.AlertText.WhatIsChecked
+	}
+	rc := ReportedCheck{State: st.State, Message: primitives.Clip(st.Explanation(), 1024), WhatIsChecked: whatIsChecked, SendAlertsOnlyToDestinations: st.SendAlertsOnlyToDestinations}
 	// The hub's view of the node says when MMWatchdog holds back the alerts of a
 	// check that fails while a check that it names as its cause fails.
 	if _, note := st.KeptQuietNote(); note != "" {
@@ -87,7 +91,7 @@ func ReportedCheckOf(st incidents.CheckStatus) ReportedCheck {
 	}
 	// Evidence is never changed once captured, so it can be encoded
 	// after the lock is released.
-	if st.FailureIncident.Incident != "" {
+	if st.FailureIncident.Incident != "" && !st.OneShotEvent {
 		t := st.FailureIncident
 		rc.FailureIncident = &t
 	}

@@ -213,6 +213,9 @@ func (l *LogLines) Run(ctx context.Context, r *CheckRun) Observation {
 	if fresh.more {
 		return Result("unknown", fmt.Sprintf("%s has more new lines than MMWatchdog reads in one run, or than MMWatchdog could read within the time limit; the next run continues where the current run stopped", source))
 	}
+	if fresh.count == 0 {
+		return Result("ok", "no new log lines in "+source)
+	}
 	return Result("ok", fmt.Sprintf("none of %s in %s %s", countOf(fresh.count, "new line", "new lines"), source, whatOneLineDoes))
 }
 
@@ -229,7 +232,7 @@ func (l *LogLines) matcher() (matches func(line string) bool, whatOneLineDoes, w
 		}, "contains " + text, "contain " + text
 	case l.FailWhenANewLineMatchesRegex != "":
 		pattern := regexp.MustCompile(l.FailWhenANewLineMatchesRegex)
-		return func(line string) bool { return pattern.MatchString(line) }, "matches the regular expression " + l.FailWhenANewLineMatchesRegex, "match the regular expression " + l.FailWhenANewLineMatchesRegex
+		return func(line string) bool { return pattern.MatchString(line) }, "matched the check pattern", "matched the check pattern"
 	}
 	return nil, "", ""
 }

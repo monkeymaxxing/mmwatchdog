@@ -631,8 +631,8 @@ commands_page_example is out of maintenance. Alerts, restarts and recovery comma
 The forms:
 
 ```text
-mmwatchdog maintenance on CHECK_GROUP [CHECK_GROUP ...] --for DURATION [--reason TEXT] [--without-maintenance-on-and-off-alerts]
-mmwatchdog maintenance on --every-check-group --for DURATION [--reason TEXT] [--without-maintenance-on-and-off-alerts]
+mmwatchdog maintenance on CHECK_GROUP [CHECK_GROUP ...] --for DURATION [--reason TEXT] [--without-maintenance-on-and-off-alerts] [--without-reboot-alert]
+mmwatchdog maintenance on --every-check-group --for DURATION [--reason TEXT] [--without-maintenance-on-and-off-alerts] [--without-reboot-alert]
 mmwatchdog maintenance off CHECK_GROUP [CHECK_GROUP ...]
 mmwatchdog maintenance off --every-check-group
 ```
@@ -643,6 +643,7 @@ mmwatchdog maintenance off --every-check-group
 | `--reason TEXT` | Optional with `on`: why, as one line of at most 200 bytes. A longer or multi-line reason is refused. |
 | `--every-check-group` | In place of the names: the whole node, also check groups that a reload adds during the window. It cannot be combined with names. |
 | `--without-maintenance-on-and-off-alerts` | With `on`: records the start and the end of the window in the event history, but sends neither the `maintenance_on` nor the `maintenance_off` alert, also not through a hub. Everything else stays the same. The command adds `Maintenance start and end are not announced.`, the status line ends with `maintenance start and end are not announced`, and the window in JSON has `without_maintenance_on_and_off_alerts: true`. |
+| `--without-reboot-alert` | With `on`: keeps the node's `rebooted` event local without sending a reboot alert while the window is active, even when the window covers only named check groups rather than `--every-check-group`. The command adds `Reboot is not announced.`, the status line ends with `reboot is not announced`, and the window in JSON has `without_reboot_alert: true`. |
 | `--socket PATH` | See [Flags that several commands share](#flags-that-several-commands-share). |
 
 - Separate the check group names with spaces. A name with a comma is

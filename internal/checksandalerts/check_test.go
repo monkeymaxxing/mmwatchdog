@@ -199,8 +199,8 @@ func TestHTTPContentAndStatus(t *testing.T) {
 		codes           []int
 		status, message string
 	}{
-		{"/redirect", []int{200, 302}, "ok", "HTTP 302 and configured content match"},
-		{"/good", []int{200, 302}, "ok", "HTTP 200 and configured content match"},
+		{"/redirect", []int{200, 302}, "ok", "HTTP 302"},
+		{"/good", []int{200, 302}, "ok", "HTTP 200"},
 		{"/bad", []int{200}, "failed", "expected HTTP 200, received 503"},
 		{"/bad", []int{200, 302}, "failed", "expected HTTP 200 or 302, received 503"},
 		{"/bad", []int{200, 301, 302}, "failed", "expected HTTP 200, 301, or 302, received 503"},
@@ -351,7 +351,7 @@ func TestTLSCheckFailsWhenTheCertificateExpiresWithinItsTime(t *testing.T) {
 	expiresAt := "TLS certificate expires at " + certificate.NotAfter.UTC().Format(time.RFC3339)
 	for _, tc := range []struct{ within, status, message string }{
 		{"30d", "failed", expiresAt},
-		{"30m", "ok", "TLS certificate is valid"},
+		{"30m", "ok", "TLS certificate is valid (expires in "},
 		{"2h", "failed", expiresAt},
 	} {
 		inputs := &checksandalerts.TLS{Address: listener.Addr().String(), ServerName: "localhost", TrustedCertificateAuthorityFile: ca, FailWhenCertificateExpiresWithin: checksandalerts.Duration(tc.within)}
@@ -361,7 +361,7 @@ func TestTLSCheckFailsWhenTheCertificateExpiresWithinItsTime(t *testing.T) {
 
 		o := checksandalerts.ObserveCheck(context.Background(), checksandalerts.Check{Inputs: inputs})
 		left := o.Measurements["certificate_expires_in_seconds"]
-		if o.Status != tc.status || o.Message != tc.message || left.Unit != "seconds" || left.Value <= 0 || left.Value > time.Hour.Seconds() {
+		if o.Status != tc.status || !strings.HasPrefix(o.Message, tc.message) || left.Unit != "seconds" || left.Value <= 0 || left.Value > time.Hour.Seconds() {
 			t.Errorf("fail_when_certificate_expires_within %q: got %+v, want %s: %s", tc.within, o, tc.status, tc.message)
 		}
 		select {
@@ -507,9 +507,9 @@ func TestModuleMeasurementsTakeLimits(t *testing.T) {
 		status, message string
 	}{
 		{measured, nil, nil, "ok", "780 queued jobs"},
-		{measured, map[string]float64{"queued_jobs": 1000}, nil, "ok", "queued_jobs is 780 (fails above 1000); the module reported: 780 queued jobs"},
-		{measured, map[string]float64{"queued_jobs": 500}, nil, "failed", "queued_jobs is 780 (fails above 500); the module reported: 780 queued jobs"},
-		{measured, map[string]float64{"queued_jobs": 1000}, map[string]float64{"workers": 5}, "failed", "queued_jobs is 780 (fails above 1000); workers is 4 (fails below 5); the module reported: 780 queued jobs"},
+		{measured, map[string]float64{"queued_jobs": 1000}, nil, "ok", "Queued jobs is 780 (limit: 1000); the module reported: 780 queued jobs"},
+		{measured, map[string]float64{"queued_jobs": 500}, nil, "failed", "Queued jobs is 780 (limit: 500); the module reported: 780 queued jobs"},
+		{measured, map[string]float64{"queued_jobs": 1000}, map[string]float64{"workers": 5}, "failed", "Queued jobs is 780 (limit: 1000); Workers is 4 processes (minimum: 5 processes); the module reported: 780 queued jobs"},
 		{measured, nil, map[string]float64{"consumers": 1}, "unknown", "the result has no measurement named consumers, which this check has a limit on"},
 		{`{"protocol":1,"status":"failed","message":"queue is unreachable"}`, map[string]float64{"queued_jobs": 500}, nil, "failed", "queue is unreachable"},
 		{`{"protocol":1,"status":"unknown","message":"cannot read the queue"}`, map[string]float64{"queued_jobs": 500}, nil, "unknown", "cannot read the queue"},

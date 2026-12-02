@@ -56,22 +56,22 @@ func TestAlertTitles(t *testing.T) {
 	}{
 		{check("failed"), "", "web-3: myapp/http failed"},
 		{grouped(check("failed"), 7), "util", "myapp/http failed on 7 nodes"},
-		{check("cannot_check"), "", "web-3: MMWatchdog cannot check myapp/http"},
-		{grouped(check("cannot_check"), 2), "util", "MMWatchdog cannot check myapp/http on 2 nodes"},
+		{check("cannot_check"), "", "web-3: Monitoring could not check myapp/http"},
+		{grouped(check("cannot_check"), 2), "util", "Monitoring could not check myapp/http on 2 nodes"},
 		{check(checksandalerts.FailureIncidentEvents.Raised), "", "web-3: myapp/http still failing, now SOS"},
 		{grouped(check(checksandalerts.FailureIncidentEvents.Raised), 3), "util", "myapp/http still failing on 3 nodes, now SOS"},
-		{check(checksandalerts.CannotCheckIncidentEvents.Raised), "", "web-3: MMWatchdog still cannot check myapp/http, now SOS"},
+		{check(checksandalerts.CannotCheckIncidentEvents.Raised), "", "web-3: Monitoring still cannot check myapp/http, now SOS"},
 		{checksandalerts.Event{Node: "web-3", CheckGroup: "security", Check: "flaws", Finding: "CVE-2026-123158 openssh", Type: checksandalerts.ExactFindingChanged, AlertSeverity: "warn"}, "", "web-3: security/flaws: CVE-2026-123158 openssh still failing, changed"},
 		{check("recovered"), "", "web-3: myapp/http is ok again"},
 		{grouped(check("recovered"), 3), "util", "myapp/http is ok again on 3 nodes"},
-		{check("can_check_again"), "", "web-3: MMWatchdog can check myapp/http again"},
-		{grouped(check("can_check_again"), 3), "util", "MMWatchdog can check myapp/http again on 3 nodes"},
+		{check("can_check_again"), "", "web-3: Monitoring is checking myapp/http again"},
+		{grouped(check("can_check_again"), 3), "util", "Monitoring is checking myapp/http again on 3 nodes"},
 		{check("closed_without_recovery"), "", "web-3: myapp/http incident closed, maybe not fixed"},
 		{grouped(check("closed_without_recovery"), 3), "util", "myapp/http incidents closed on 3 nodes, maybe not fixed"},
 		{reminder(check(""), checksandalerts.FailureIncidentEvents), "", "web-3: myapp/http still failing"},
-		{reminder(check(""), checksandalerts.CannotCheckIncidentEvents), "", "web-3: MMWatchdog still cannot check myapp/http"},
+		{reminder(check(""), checksandalerts.CannotCheckIncidentEvents), "", "web-3: Monitoring still cannot check myapp/http"},
 		{grouped(reminder(check(""), checksandalerts.FailureIncidentEvents), 4), "util", "myapp/http still failing on 4 nodes"},
-		{grouped(reminder(check(""), checksandalerts.CannotCheckIncidentEvents), 2), "util", "MMWatchdog still cannot check myapp/http on 2 nodes"},
+		{grouped(reminder(check(""), checksandalerts.CannotCheckIncidentEvents), 2), "util", "Monitoring still cannot check myapp/http on 2 nodes"},
 		// A direct check is named after its kind.
 		{checksandalerts.Event{Node: "web-3", CheckGroup: "backup", Check: "heartbeat", Type: "failed"}, "", "web-3: backup/heartbeat failed"},
 		// The hub's alerts about nodes that stopped reporting.
@@ -129,13 +129,13 @@ func TestTitleWithAlertSeverity(t *testing.T) {
 		{check("failed", "info"), "", "Info: app-1: myapp/http failed"},
 		{check("failed", "warn"), "", "Warning: app-1: myapp/http failed"},
 		{check("failed", "sos"), "", "SOS: app-1: myapp/http failed"},
-		{check("cannot_check", "warn"), "", "Warning: app-1: MMWatchdog cannot check myapp/http"},
+		{check("cannot_check", "warn"), "", "Warning: app-1: Monitoring could not check myapp/http"},
 		{check(checksandalerts.FailureIncidentEvents.Raised, "sos"), "", "SOS: app-1: myapp/http still failing, now SOS"},
 		{check("reminder", "sos"), "", "SOS: app-1: myapp/http still failing"},
-		{check("recovered", "info"), "", "Resolved info: app-1: myapp/http is ok again"},
-		{check("recovered", "warn"), "", "Resolved warning: app-1: myapp/http is ok again"},
+		{check("recovered", "info"), "", "Cleared: app-1: myapp/http is ok again"},
+		{check("recovered", "warn"), "", "Resolved: app-1: myapp/http is ok again"},
 		{check("recovered", "sos"), "", "Resolved SOS: app-1: myapp/http is ok again"},
-		{check("can_check_again", "warn"), "", "Resolved warning: app-1: MMWatchdog can check myapp/http again"},
+		{check("can_check_again", "warn"), "", "Resolved: app-1: Monitoring is checking myapp/http again"},
 		{check("closed_without_recovery", "sos"), "", "Closed SOS: app-1: myapp/http incident closed, maybe not fixed"},
 		{check("closed_without_recovery", "warn"), "", "Closed warning: app-1: myapp/http incident closed, maybe not fixed"},
 		{check("closed_without_recovery", "info"), "", "Closed info: app-1: myapp/http incident closed, maybe not fixed"},
@@ -158,7 +158,7 @@ func TestTitleWithAlertSeverity(t *testing.T) {
 	long := check("recovered", "warn")
 	long.CheckGroup = strings.Repeat("a", 200)
 	long.WriteAlertTexts([]checksandalerts.Event{long}, "")
-	if utf8.RuneCountInString(long.Title) != checksandalerts.AlertTitleLimit || long.TitleWithAlertSeverity != "Resolved warning: "+long.Title {
+	if utf8.RuneCountInString(long.Title) != checksandalerts.AlertTitleLimit || long.TitleWithAlertSeverity != "Resolved: "+long.Title {
 		t.Fatalf("%q %q", long.Title, long.TitleWithAlertSeverity)
 	}
 }
@@ -250,14 +250,15 @@ func TestAlertBody(t *testing.T) {
 	}
 	cannotCheck := checksandalerts.Event{Node: "app-1", CheckGroup: "myapp", Check: "http", Type: "cannot_check", At: at, Message: "the check ran past its time limit",
 		Evidence: &checksandalerts.Evidence{CannotCheckSince: since}}
-	if got := body(cannotCheck); got != "the check ran past its time limit\nMMWatchdog has not been able to run the check since 14:02 UTC" {
+	if got := body(cannotCheck); got != "This is a monitoring error, not a confirmed problem with the service itself.\nReason: the check ran past its time limit\nUnable to check since 14:02 UTC" {
 		t.Fatalf("%q", got)
 	}
-	// A reminder's message says since when; its body adds the evidence.
+	// A reminder's message says since when and its latest result; it omits
+	// opening evidence so stale output from an earlier run is never shown.
 	reminder := failed
 	reminder.Type, reminder.Message = "reminder", "myapp/http still failing since 14:02 UTC; latest result: expected 200, received 500"
 	reminder.Evidence = &checksandalerts.Evidence{FailingSince: since, Observation: checksandalerts.Observation{ExitCode: &code}}
-	if got := body(reminder); got != reminder.Message+"\nexit code: 7" {
+	if got := body(reminder); got != reminder.Message {
 		t.Fatalf("%q", got)
 	}
 	// A recovery, one of MMWatchdog's own notices, and an alert without evidence are

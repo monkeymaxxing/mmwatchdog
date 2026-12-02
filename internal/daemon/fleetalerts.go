@@ -175,8 +175,9 @@ func (d *Daemon) handleAlert(w http.ResponseWriter, r *http.Request) {
 	if e == nil {
 		e = checksandalerts.DecodeJSONUpTo(b, &event, fleet.AlertLimit)
 	}
-	if e == nil && (!fleet.IDPattern.MatchString(event.ID) || !fleet.Notifying[event.Type] || !fleet.ValidSeverities(event) || event.At.IsZero() || event.Nodes != nil || event.NodeCount != 0 || event.NodesByExactFinding != nil || event.RecoveredNodes != nil || event.RecoveredNodeCount != 0 || event.MMHotlineAlert != nil || event.MMHotlineAlertSource != "" || (event.Maintenance != nil) != strings.HasPrefix(event.Type, "maintenance_") || !fleet.ValidMaintenanceCheckGroups(event) ||
+	if e == nil && (!fleet.IDPattern.MatchString(event.ID) || (event.Incident != "" && !fleet.IDPattern.MatchString(event.Incident)) || !fleet.Notifying[event.Type] || !fleet.ValidSeverities(event) || event.At.IsZero() || event.Nodes != nil || event.NodeCount != 0 || event.NodesByExactFinding != nil || event.RecoveredNodes != nil || event.RecoveredNodeCount != 0 || event.MMHotlineAlert != nil || event.MMHotlineAlertSource != "" || (event.Maintenance != nil) != strings.HasPrefix(event.Type, "maintenance_") || !fleet.ValidMaintenanceCheckGroups(event) ||
 		(event.Finding != "" && !checksandalerts.ValidFindingID(event.Finding)) || !fleet.ValidExactFinding(event) ||
+		(event.AlertText != nil && func() bool { _, msg := event.AlertText.Problem(); return msg != "" }()) ||
 		(event.FleetIncidentKey != "") != checksandalerts.BelongsToAnIncident(event.Type) ||
 		(event.FleetIncidentKey != "" && !checksandalerts.FleetIncidentKeyPattern.MatchString(event.FleetIncidentKey)) ||
 		(event.Type == "reminder") != checksandalerts.NamePattern.MatchString(event.Destination)) {

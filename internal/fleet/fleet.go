@@ -186,6 +186,7 @@ func (r *NodeStatusReport) FleetSettings() config.NodeFleetSettings {
 type ReportedCheck struct {
 	State               string           `json:"state"`
 	Message             string           `json:"message"`
+	WhatIsChecked       string           `json:"what_is_checked,omitempty"`
 	FailureIncident     *incidents.Track `json:"failure_incident,omitempty"`
 	CannotCheckIncident *incidents.Track `json:"cannot_check_incident,omitempty"`
 	// SendAlertsOnlyToDestinations are the destinations that the check

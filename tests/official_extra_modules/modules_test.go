@@ -588,11 +588,11 @@ func TestTelegramSendsTheTitleAndTheBody(t *testing.T) {
 		alert      checksandalerts.Event
 		chat, want string
 	}{
-		{"a failure", failure, `"-1001234567890"`, "SOS: app-1: myapp/http failed\nexpected HTTP 200, received 503\nfailing since 14:02 UTC"},
-		{"a channel by its name", failure, `"@mychannel"`, "SOS: app-1: myapp/http failed\nexpected HTTP 200, received 503\nfailing since 14:02 UTC"},
-		{"a recovery", recovery, `"-1001234567890"`, "Resolved SOS: app-1: myapp/http is ok again\nHTTP 200"},
-		{"only the title", onlyTheTitle, `"-1001234567890"`, "SOS: app-1: myapp/http failed"},
-		{"awkward text", odd, `"-1001234567890"`, "SOS: app-1: myapp/http failed\n" + awkward},
+		{"a failure", failure, `"-1001234567890"`, "<b>SOS: app-1: myapp/http failed</b>\nexpected HTTP 200, received 503\nfailing since 14:02 UTC"},
+		{"a channel by its name", failure, `"@mychannel"`, "<b>SOS: app-1: myapp/http failed</b>\nexpected HTTP 200, received 503\nfailing since 14:02 UTC"},
+		{"a recovery", recovery, `"-1001234567890"`, "<b>Resolved SOS: app-1: myapp/http is ok again</b>\nHTTP 200"},
+		{"only the title", onlyTheTitle, `"-1001234567890"`, "<b>SOS: app-1: myapp/http failed</b>"},
+		{"awkward text", odd, `"-1001234567890"`, "<b>SOS: app-1: myapp/http failed</b>\nit said \"no\" &amp; 'never'; C:\\temp\\x &lt;tag&gt; a &gt; b *bold* _under_ `code` ~strike~\n\nȘtiință 🐒 naïve – 100 % done"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			before := len(server.got())
@@ -608,7 +608,7 @@ func TestTelegramSendsTheTitleAndTheBody(t *testing.T) {
 			message := telegramMessage(t, requests[0])
 			chat, _ := json.Marshal(message["chat_id"])
 			preview, _ := json.Marshal(message["link_preview_options"])
-			if message["text"] != tc.want || string(chat) != tc.chat || string(preview) != `{"is_disabled":true}` || len(message) != 3 {
+			if message["text"] != tc.want || message["parse_mode"] != "HTML" || string(chat) != tc.chat || string(preview) != `{"is_disabled":true}` || len(message) != 4 {
 				t.Fatalf("got  %q\nwant %q\nmessage %v", message["text"], tc.want, message)
 			}
 			if o.holds(telegramToken) {
@@ -655,7 +655,7 @@ func TestTelegramCutsALongText(t *testing.T) {
 	}{
 		{"characters that Telegram counts once", strings.Repeat("ü& ", 3000), 1, 4096},
 		{"characters that Telegram counts twice", strings.Repeat("🐒", 6000), 2, 2048},
-		{"a text of exactly the limit", strings.Repeat("x", 4096-len(failure.TitleWithAlertSeverity)-1), 1, 4096},
+		{"a text of exactly the limit", strings.Repeat("x", 4096-len("<b>"+failure.TitleWithAlertSeverity+"</b>")-1), 1, 4096},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			server := telegram(t)
@@ -668,10 +668,15 @@ func TestTelegramCutsALongText(t *testing.T) {
 				t.Fatalf("%d requests; %+v", len(requests), o)
 			}
 			text, _ := telegramMessage(t, requests[len(requests)-1])["text"].(string)
-			whole := long.TitleWithAlertSeverity + "\n" + long.Body
+			header := "<b>" + long.TitleWithAlertSeverity + "</b>\n"
+			escapedBody := strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;").Replace(long.Body)
+			whole := header + escapedBody
 			cut := utf8.RuneCountInString(whole) > tc.want
-			if !utf8.ValidString(text) || utf8.RuneCountInString(text) != tc.want || cut != strings.HasSuffix(text, "…") || !strings.HasPrefix(whole, strings.TrimSuffix(text, "…")) {
-				t.Fatalf("%d characters, cut %v, ends with %q", utf8.RuneCountInString(text), cut, text[len(text)-12:])
+			n := utf8.RuneCountInString(text)
+			// Truncation stops on a plain character boundary before any HTML
+			// entity, so escaped text may be up to 4 characters under the limit.
+			if !utf8.ValidString(text) || !strings.HasPrefix(text, header) || n > tc.want || (cut && n < tc.want-4) || (!cut && n != tc.want) || cut != strings.HasSuffix(text, "…") || !strings.HasPrefix(whole, strings.TrimSuffix(text, "…")) {
+				t.Fatalf("%d characters, cut %v, ends with %q", n, cut, text[len(text)-12:])
 			}
 		})
 	}

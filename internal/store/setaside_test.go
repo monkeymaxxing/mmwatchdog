@@ -159,7 +159,7 @@ func TestRemovingAnEntryOpensOnceForEveryNode(t *testing.T) {
 	h.setAside(tenOFive.Add(time.Hour))
 	got := h.take("chat")
 	expectKinds(t, got, "failed warn")
-	if got[0].NodeCount != nodes || len(got[0].Nodes) != store.CombinedNames || !strings.HasSuffix(got[0].Message, "; an earlier exact finding was set aside: "+reasonNoPAM) {
+	if got[0].NodeCount != nodes || len(got[0].Nodes) != store.CombinedNames || !strings.HasSuffix(got[0].Message, "; an earlier version of this finding was set aside: "+reasonNoPAM) {
 		t.Fatalf("%d %d %q", got[0].NodeCount, len(got[0].Nodes), got[0].Message)
 	}
 	expectKinds(t, h.take("hotline"), "failed warn")
@@ -215,7 +215,7 @@ func TestANodeWhoseExactFindingMovesOntoAndOffAnEntry(t *testing.T) {
 	h.arrive(off, h.alert("app-1", checksandalerts.ExactFindingChanged, "warn", versionC, 2, off))
 	got = h.take("chat")
 	expectKinds(t, got, "failed warn")
-	if got[0].Message != versionC+"; an earlier exact finding was set aside: "+reasonNoPAM || got[0].ExactFinding != versionC {
+	if got[0].Message != versionC+"; an earlier version of this finding was set aside: "+reasonNoPAM || got[0].ExactFinding != versionC {
 		t.Fatalf("%q", got[0].Message)
 	}
 	// The same through a report, for a second node: onto the entry, and off.
@@ -230,7 +230,7 @@ func TestANodeWhoseExactFindingMovesOntoAndOffAnEntry(t *testing.T) {
 	h.report(off.Add(2*time.Minute), map[string]store.ReportedIncidents{"db-1": shows("db-1", "warn", versionD, 2, off, off.Add(2*time.Minute))})
 	got = h.take("chat")
 	expectKinds(t, got, "failed warn")
-	if !strings.HasSuffix(got[0].Message, "an earlier exact finding was set aside: "+reasonNoPAM) || got[0].ExactFinding != versionD {
+	if !strings.HasSuffix(got[0].Message, "an earlier version of this finding was set aside: "+reasonNoPAM) || got[0].ExactFinding != versionD {
 		t.Fatal(got[0].Message)
 	}
 	// Moving off the entry onto an exact finding that the destination has

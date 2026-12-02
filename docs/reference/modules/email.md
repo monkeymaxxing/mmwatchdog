@@ -99,7 +99,9 @@ Event ID: 4b1d7f3a9c5e2b8d6f0a4c8e2b6d0f4a
   email itself is the time of the delivery attempt, which is later when MMWatchdog
   had to try more than once.
 - `Incident ID` is the same in the failure, each raise, each reminder, and
-  the recovery of one incident. An alert without an incident, such as a
+  the recovery of one incident. MMWatchdog also sets matching `In-Reply-To`
+  and `References` headers for each incident so mail clients thread follow-up
+  emails together. An alert without an incident, such as a
   [notice](../commands.md#mmwatchdog-send-notice) or a
   [reboot notice](../../how-it-works.md#reboot-notices), has no such line.
 - `Event ID` identifies the individual alert event. The two IDs are the

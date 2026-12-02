@@ -109,7 +109,7 @@ func (m *Memcached) Run(ctx context.Context, r *CheckRun) Observation {
 		unavailable["cache_hit_percent"] = fmt.Sprintf("the memcached server answered no gets in the last %.3fs, so cache_hit_percent cannot be measured", seconds)
 	}
 	o.SampleWindow = window
-	o.Message += fmt.Sprintf("; hits, misses, and evictions over %.3fs", seconds)
+	o.Message += "; hits, misses, and evictions over " + formatSampleWindow(window)
 	return withLimits(r.Check, o, unavailable)
 }
 

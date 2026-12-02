@@ -417,6 +417,14 @@ func (d *Daemon) rebooted(now time.Time, severity string) []checksandalerts.Even
 		return nil
 	}
 	_, quiet := d.snapshot.Maintenance[checksandalerts.EveryCheckGroup]
+	if !quiet {
+		for _, w := range d.snapshot.Maintenance {
+			if w.WithoutRebootAlert && (w.Until.After(booted) || w.Until.After(now)) {
+				quiet = true
+				break
+			}
+		}
+	}
 	message := fmt.Sprintf("%s rebooted at %s; MMWatchdog last ran at %s", d.store.Node, booted.Format("15:04 UTC"), d.store.Saved.UTC().Format("15:04 UTC"))
 	return []checksandalerts.Event{{ID: incidents.ID(), Type: "rebooted", AlertSeverity: severity, At: now, Message: message, Notify: !quiet}}
 }

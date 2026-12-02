@@ -36,7 +36,7 @@ const Retention = 24 * time.Hour
 
 // stateFormat is the persisted layout version. Change it with the layout,
 // and migrate the previous format in place (migration.go).
-const stateFormat = 21
+const stateFormat = 22
 
 // stateTables is the layout of state.db in stateFormat.
 //
@@ -73,7 +73,7 @@ const stateTables = `
  CREATE INDEX IF NOT EXISTS intake_state ON intake(state,received);
  CREATE TABLE IF NOT EXISTS intake_queued_bytes (node TEXT PRIMARY KEY, bytes INTEGER NOT NULL);
  CREATE TABLE IF NOT EXISTS fleet_incident_set (destination TEXT NOT NULL, alert_source TEXT NOT NULL, reporter TEXT NOT NULL, incident_id TEXT NOT NULL, incident_key TEXT NOT NULL, check_group TEXT NOT NULL, check_name TEXT NOT NULL, finding TEXT NOT NULL, node TEXT NOT NULL, opened INTEGER NOT NULL, alert_severity TEXT NOT NULL, state INTEGER NOT NULL, changed INTEGER NOT NULL,
-  pending_change TEXT NOT NULL DEFAULT '', grouped_by_exact_finding INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(destination,alert_source,reporter,incident_id));
+  pending_change TEXT NOT NULL DEFAULT '', grouped_by_exact_finding INTEGER NOT NULL DEFAULT 0, alert_text TEXT NOT NULL DEFAULT '', PRIMARY KEY(destination,alert_source,reporter,incident_id));
  CREATE INDEX IF NOT EXISTS fleet_incident_set_not_grouped ON fleet_incident_set(destination,alert_source) WHERE grouped_by_exact_finding=0;
  CREATE INDEX IF NOT EXISTS fleet_incident_set_key_state ON fleet_incident_set(destination,alert_source,incident_key,state,alert_severity);
  CREATE INDEX IF NOT EXISTS fleet_incident_set_state ON fleet_incident_set(destination,alert_source,state,incident_key);
@@ -88,7 +88,7 @@ const stateTables = `
  CREATE INDEX IF NOT EXISTS fleet_incident_keys_reminder ON fleet_incident_keys(next_reminder_due);
  CREATE TABLE IF NOT EXISTS fleet_node_incidents (reporter TEXT NOT NULL, incident_id TEXT NOT NULL, incident_key TEXT NOT NULL, node TEXT NOT NULL, check_group TEXT NOT NULL, check_name TEXT NOT NULL, finding TEXT NOT NULL,
   exact_finding TEXT NOT NULL, exact_finding_sequence INTEGER NOT NULL, alert_severity TEXT NOT NULL, opened INTEGER NOT NULL, reminder_eligible INTEGER NOT NULL, set_aside_entry TEXT NOT NULL DEFAULT '', set_aside_reason TEXT NOT NULL DEFAULT '', send_alerts_only_to_destinations TEXT NOT NULL DEFAULT '',
-  exact_finding_sequence_named INTEGER NOT NULL DEFAULT -1, PRIMARY KEY(reporter,incident_id));
+  exact_finding_sequence_named INTEGER NOT NULL DEFAULT -1, alert_text TEXT NOT NULL DEFAULT '', PRIMARY KEY(reporter,incident_id));
  CREATE INDEX IF NOT EXISTS fleet_node_incidents_key ON fleet_node_incidents(incident_key,exact_finding);
  CREATE TABLE IF NOT EXISTS fleet_direct_sends_settled (destination TEXT NOT NULL, reporter TEXT NOT NULL, incident_id TEXT NOT NULL, settled INTEGER NOT NULL, settled_version TEXT NOT NULL DEFAULT '', PRIMARY KEY(destination,reporter,incident_id));
  CREATE INDEX IF NOT EXISTS fleet_direct_sends_settled_reporter ON fleet_direct_sends_settled(reporter);

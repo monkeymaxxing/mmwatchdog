@@ -21,7 +21,7 @@ func TestMaintenanceWithoutStartAndEndAlertsCommand(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	window := checksandalerts.Window{Until: time.Now().Add(time.Hour), WithoutMaintenanceOnAndOffAlerts: true}
+	window := checksandalerts.Window{Until: time.Now().Add(time.Hour), WithoutMaintenanceOnAndOffAlerts: true, WithoutRebootAlert: true}
 	server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/events" {
 			json.NewEncoder(w).Encode([]checksandalerts.Event{{Type: "maintenance_on", Maintenance: &window, Message: "maintenance " + window.Describe()}})
@@ -29,8 +29,9 @@ func TestMaintenanceWithoutStartAndEndAlertsCommand(t *testing.T) {
 		}
 		var request struct {
 			WithoutMaintenanceOnAndOffAlerts bool `json:"without_maintenance_on_and_off_alerts"`
+			WithoutRebootAlert               bool `json:"without_reboot_alert"`
 		}
-		if err := json.NewDecoder(r.Body).Decode(&request); err != nil || !request.WithoutMaintenanceOnAndOffAlerts {
+		if err := json.NewDecoder(r.Body).Decode(&request); err != nil || !request.WithoutMaintenanceOnAndOffAlerts || !request.WithoutRebootAlert {
 			t.Error("quiet choice did not reach daemon", request, err)
 		}
 		json.NewEncoder(w).Encode(map[string]any{"maintenance": window})
@@ -47,7 +48,7 @@ func TestMaintenanceWithoutStartAndEndAlertsCommand(t *testing.T) {
 	original := os.Stdout
 	os.Stdout = output
 	defer func() { os.Stdout = original }()
-	if err := run([]string{"maintenance", "on", "app", "--for", "1h", "--without-maintenance-on-and-off-alerts", "--socket", socket}); err != nil {
+	if err := run([]string{"maintenance", "on", "app", "--for", "1h", "--without-maintenance-on-and-off-alerts", "--without-reboot-alert", "--socket", socket}); err != nil {
 		t.Fatal(err)
 	}
 	status, _ := json.Marshal(map[string]any{"maintenance": map[string]checksandalerts.Window{"app": window}})

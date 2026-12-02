@@ -36,23 +36,46 @@ import (
 type nodeIncident struct {
 	reporter, incident, key, node, checkGroup, check, finding, exactFinding, severity string
 	sendAlertsOnlyToDestinations                                                      *[]string
+	alertText                                                                         *checksandalerts.AlertText
 	opened                                                                            int64
 	// entry and reason are the key and the reason of the set-aside entry
 	// that covers the incident, or "".
 	entry, reason string
 }
 
-const nodeIncidentColumns = "reporter, incident_id, incident_key, node, check_group, check_name, finding, exact_finding, alert_severity, send_alerts_only_to_destinations, opened, set_aside_entry, set_aside_reason"
+const nodeIncidentColumns = "reporter, incident_id, incident_key, node, check_group, check_name, finding, exact_finding, alert_severity, send_alerts_only_to_destinations, alert_text, opened, set_aside_entry, set_aside_reason"
 
 func scanNodeIncident(scan func(...any) error) (nodeIncident, error) {
 	var n nodeIncident
-	var destinations string
-	e := scan(&n.reporter, &n.incident, &n.key, &n.node, &n.checkGroup, &n.check, &n.finding, &n.exactFinding, &n.severity, &destinations, &n.opened, &n.entry, &n.reason)
+	var destinations, alertTextRaw string
+	e := scan(&n.reporter, &n.incident, &n.key, &n.node, &n.checkGroup, &n.check, &n.finding, &n.exactFinding, &n.severity, &destinations, &alertTextRaw, &n.opened, &n.entry, &n.reason)
 	if e == nil && destinations != "" {
 		n.sendAlertsOnlyToDestinations = &[]string{}
 		e = json.Unmarshal([]byte(destinations), n.sendAlertsOnlyToDestinations)
 	}
+	if e == nil && alertTextRaw != "" {
+		n.alertText = parseAlertTextColumn(alertTextRaw)
+	}
 	return n, e
+}
+
+func alertTextColumn(a *checksandalerts.AlertText) string {
+	if a == nil {
+		return ""
+	}
+	b, _ := json.Marshal(a)
+	return string(b)
+}
+
+func parseAlertTextColumn(raw string) *checksandalerts.AlertText {
+	if raw == "" {
+		return nil
+	}
+	var a checksandalerts.AlertText
+	if json.Unmarshal([]byte(raw), &a) != nil {
+		return nil
+	}
+	return a.Clone()
 }
 
 // destinationsColumn is how fleet_node_incidents keeps the destinations
@@ -256,7 +279,7 @@ func (set IncidentSet) closeSetAside(tx *sql.Tx, at int64, name string, dest che
 		return nil
 	}
 	first := covered[0] //nolint:nilaway // the only caller passes closing[key] for a key of closing, whose entries are only appended to.
-	about := checksandalerts.Event{Node: first.reporter, CheckGroup: first.checkGroup, Check: first.check, Finding: first.finding, Incident: first.incident, ExactFinding: first.exactFinding, AlertSeveritiesSentForIncident: sent}
+	about := checksandalerts.Event{Node: first.reporter, CheckGroup: first.checkGroup, Check: first.check, Finding: first.finding, Incident: first.incident, ExactFinding: first.exactFinding, AlertText: first.alertText.Clone(), AlertSeveritiesSentForIncident: sent}
 	nodes, reasons := []string{}, []string{}
 	for _, c := range covered {
 		if !slices.Contains(nodes, c.node) {
@@ -328,7 +351,7 @@ func (set IncidentSet) openNoLongerSetAside(tx *sql.Tx, at int64, name string, d
 		for _, exactFinding := range named {
 			for _, c := range byExactFinding[exactFinding] {
 				events = append(events, checksandalerts.Event{ID: incidents.ID(), Type: "failed", Incident: c.incident, Node: c.reporter, CheckGroup: c.checkGroup, Check: c.check, Finding: c.finding,
-					ExactFinding: c.exactFinding, AlertSeverity: c.severity, SendAlertsOnlyToDestinations: c.sendAlertsOnlyToDestinations, At: time.Unix(0, c.opened).UTC()})
+					ExactFinding: c.exactFinding, AlertSeverity: c.severity, SendAlertsOnlyToDestinations: c.sendAlertsOnlyToDestinations, AlertText: c.alertText.Clone(), At: time.Unix(0, c.opened).UTC()})
 				if !slices.Contains(reasons, c.reason) {
 					reasons = append(reasons, c.reason)
 				}
@@ -336,7 +359,7 @@ func (set IncidentSet) openNoLongerSetAside(tx *sql.Tx, at int64, name string, d
 			}
 		}
 		slices.SortFunc(events, func(a, b checksandalerts.Event) int { return strings.Compare(a.Node, b.Node) })
-		note := "an earlier exact finding was set aside: " + strings.Join(reasons, "; ")
+		note := "an earlier version of this finding was set aside: " + strings.Join(reasons, "; ")
 		alert := events[0]
 		if len(events) == 1 {
 			alert.Message = alert.ExactFinding + "; " + note
@@ -438,17 +461,18 @@ func namedNodes(nodes []string) string {
 // for its key.
 func setAsideClosingAlert(about checksandalerts.Event, nodes []string, key, reason string, from QueuedBy, now time.Time) checksandalerts.Event {
 	e := checksandalerts.Event{ID: incidents.ID(), Type: "closed_without_recovery", Node: about.Node, CheckGroup: about.CheckGroup, Check: about.Check, Finding: about.Finding, Incident: about.Incident,
-		AlertSeverity: config.HighestSeverity(about.AlertSeveritiesSentForIncident), AlertSeveritiesSentForIncident: about.AlertSeveritiesSentForIncident, At: now,
+		AlertSeverity: config.HighestSeverity(about.AlertSeveritiesSentForIncident), AlertSeveritiesSentForIncident: about.AlertSeveritiesSentForIncident, AlertText: about.AlertText.Clone(), At: now,
 		FleetIncidentKey: checksandalerts.ScopeFleetIncidentKey(checksandalerts.FleetIncidentKey(key), from.Node, from.FleetIdentity), ExactFinding: about.ExactFinding}
 	e.Message = "Set aside after investigation: " + reason
-	title := about.Node + ": " + e.AboutCheck() + " set aside after investigation"
+	titleParts := append([]checksandalerts.TitlePart{checksandalerts.NameTitlePart(about.Node), checksandalerts.WordsTitlePart(": ")}, checksandalerts.SubjectTitleParts(e)...)
+	titleParts = append(titleParts, checksandalerts.WordsTitlePart(" set aside after investigation"))
 	if len(nodes) > 1 {
 		e.Node, e.Incident = from.Node, ""
 		e.NodeCount = len(nodes)
 		e.Nodes = nodes[:min(len(nodes), CombinedNames)]
-		title = e.AboutCheck() + " set aside after investigation on " + countNodes(len(nodes))
+		titleParts = append(checksandalerts.SubjectTitleParts(e), checksandalerts.WordsTitlePart(" set aside after investigation on "+countNodes(len(nodes))))
 	}
-	e.Title, e.TitleWasShortened = checksandalerts.FitTitle([]checksandalerts.TitlePart{{Text: title}})
+	e.Title, e.TitleWasShortened = checksandalerts.FitTitle(titleParts)
 	e.WriteTitleWithAlertSeverity()
 	lines := []string{e.Message}
 	if len(nodes) > 1 {

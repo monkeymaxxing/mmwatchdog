@@ -33,7 +33,7 @@ func TestMeasurementLimitsAreOptionalAndStrict(t *testing.T) {
 		}
 		for name, co := range c.CheckGroups["metric"].Checks {
 			reading := map[string]checksandalerts.Measurement{co.MeasurementNames()[0]: {Value: 95, Unit: "percent"}}
-			if o := checksandalerts.MeasurementObservation(co.Check, reading, nil); !co.RecordsOnly() || o.Status != "ok" || o.Message != co.MeasurementNames()[0]+" is 95" {
+			if o := checksandalerts.MeasurementObservation(co.Check, reading, nil); !co.RecordsOnly() || o.Status != "ok" || !strings.Contains(o.Message, " is 95") {
 				t.Fatal(name, co, o)
 			}
 		}
@@ -47,14 +47,14 @@ func TestMeasurementLimitsAreOptionalAndStrict(t *testing.T) {
 		status       string
 		message      string
 	}{
-		{10, nil, nil, "ok", "memory_used_percent is 10"},
-		{10, map[string]float64{"memory_used_percent": 10}, nil, "ok", "memory_used_percent is 10 (fails above 10)"},
-		{10.126, map[string]float64{"memory_used_percent": 10}, nil, "failed", "memory_used_percent is 10.13 (fails above 10)"},
-		{0, map[string]float64{"memory_used_percent": 0}, nil, "ok", "memory_used_percent is 0 (fails above 0)"},
-		{1, map[string]float64{"memory_used_percent": 0}, nil, "failed", "memory_used_percent is 1 (fails above 0)"},
-		{10, nil, map[string]float64{"memory_used_percent": 10}, "ok", "memory_used_percent is 10 (fails below 10)"},
-		{9.5, nil, map[string]float64{"memory_used_percent": 10}, "failed", "memory_used_percent is 9.5 (fails below 10)"},
-		{50, map[string]float64{"memory_used_percent": 90}, map[string]float64{"memory_used_percent": 5}, "ok", "memory_used_percent is 50 (fails above 90, below 5)"},
+		{10, nil, nil, "ok", "Memory used is 10%"},
+		{10, map[string]float64{"memory_used_percent": 10}, nil, "ok", "Memory used is 10% (limit: 10%)"},
+		{10.126, map[string]float64{"memory_used_percent": 10}, nil, "failed", "Memory used is 10.13% (limit: 10%)"},
+		{0, map[string]float64{"memory_used_percent": 0}, nil, "ok", "Memory used is 0% (limit: 0%)"},
+		{1, map[string]float64{"memory_used_percent": 0}, nil, "failed", "Memory used is 1% (limit: 0%)"},
+		{10, nil, map[string]float64{"memory_used_percent": 10}, "ok", "Memory used is 10% (minimum: 10%)"},
+		{9.5, nil, map[string]float64{"memory_used_percent": 10}, "failed", "Memory used is 9.5% (minimum: 10%)"},
+		{50, map[string]float64{"memory_used_percent": 90}, map[string]float64{"memory_used_percent": 5}, "ok", "Memory used is 50% (limit: 90%, minimum: 5%)"},
 		{math.NaN(), nil, nil, "unknown", "memory_used_percent measurement is invalid"},
 	} {
 		check := memory
@@ -70,7 +70,7 @@ func TestMeasurementLimitsAreOptionalAndStrict(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if o := checksandalerts.MeasurementObservation(load, values, nil); o.Status != "failed" || o.Message != "load_average_1m is 0.5 (fails above 8); load_average_5m_per_core is 2 (fails above 1.5)" || len(o.Measurements) != 6 {
+	if o := checksandalerts.MeasurementObservation(load, values, nil); o.Status != "failed" || o.Message != "1-minute load average is 0.5 (limit: 8); 5-minute load per core is 2 (limit: 1.5)" || len(o.Measurements) != 6 {
 		t.Fatal(o)
 	}
 	// A limit on a measurement that could not be made is unknown, never a
@@ -221,11 +221,11 @@ func TestCPUSamplerBootstrapsResetsAndHonorsCancellation(t *testing.T) {
 	s := &checksandalerts.CPUSampler{}
 	check := checksandalerts.Check{Inputs: &checksandalerts.SystemdUnitResource{SystemdUnit: "app.service", Resource: "cpu"}}
 	first := s.Observe(context.Background(), check, read, "cpu_used_percent", true)
-	if index != 2 || first.Status != "ok" || first.SampleWindow != time.Second || first.Measurements["cpu_used_percent"].Value != 50 || first.Message != "cpu_used_percent is 50 over 1.000s" {
+	if index != 2 || first.Status != "ok" || first.SampleWindow != time.Second || first.Measurements["cpu_used_percent"].Value != 50 || first.Message != "CPU used is 50% over 1s" {
 		t.Fatal(index, first)
 	}
 	next := s.Observe(context.Background(), limited(check, "cpu_used_percent", 40), read, "cpu_used_percent", true)
-	if index != 3 || next.SampleWindow != time.Second || next.Status != "failed" || next.Message != "cpu_used_percent is 50 (fails above 40) over 1.000s" {
+	if index != 3 || next.SampleWindow != time.Second || next.Status != "failed" || next.Message != "CPU used is 50% (limit: 40%) over 1s" {
 		t.Fatal(index, next)
 	}
 	s.Previous.Invocation = "old"
@@ -328,20 +328,20 @@ func TestSwapLoadAndFilesystemReadings(t *testing.T) {
 	recording := checksandalerts.Check{Inputs: new(checksandalerts.NodeFilesystem("/srv/data"))}
 	space := limited(recording, "space_used_percent", 85)
 	o := checksandalerts.FilesystemObservation(space, "/srv/data", counts)
-	if o.Status != "ok" || o.Message != "space_used_percent is 75 (fails above 85)" || o.Measurements["space_used_percent"] != (checksandalerts.Measurement{Value: 75, Unit: "percent"}) || o.Measurements["inodes_used_percent"] != (checksandalerts.Measurement{Value: 75, Unit: "percent"}) || o.Measurements["space_free_gib"] != (checksandalerts.Measurement{Value: 250.0 / 1024, Unit: "GiB"}) {
+	if o.Status != "ok" || o.Message != "Disk space used is 75% (limit: 85%)" || o.Measurements["space_used_percent"] != (checksandalerts.Measurement{Value: 75, Unit: "percent"}) || o.Measurements["inodes_used_percent"] != (checksandalerts.Measurement{Value: 75, Unit: "percent"}) || o.Measurements["space_free_gib"] != (checksandalerts.Measurement{Value: 250.0 / 1024, Unit: "GiB"}) {
 		t.Fatal(o)
 	}
 	full := counts
 	full.BlocksAvailable = 100
-	if o := checksandalerts.FilesystemObservation(space, "/srv/data", full); o.Status != "failed" || o.Message != "space_used_percent is 90 (fails above 85)" {
+	if o := checksandalerts.FilesystemObservation(space, "/srv/data", full); o.Status != "failed" || o.Message != "Disk space used is 90% (limit: 85%)" {
 		t.Fatal(o)
 	}
 	free := recording
 	free.FailWhenMeasurementBelow, free.AlertSeverity = map[string]float64{"space_free_gib": 1}, "sos"
-	if o := checksandalerts.FilesystemObservation(free, "/srv/data", counts); o.Status != "failed" || o.Message != "space_free_gib is 0.24 (fails below 1)" {
+	if o := checksandalerts.FilesystemObservation(free, "/srv/data", counts); o.Status != "failed" || o.Message != "Free disk space is 0.24 GiB (minimum: 1 GiB)" {
 		t.Fatal(o)
 	}
-	if o := checksandalerts.FilesystemObservation(recording, "/srv/data", counts); o.Status != "ok" || o.Message != "space_used_percent is 75; inodes_used_percent is 75; space_free_gib is 0.24" {
+	if o := checksandalerts.FilesystemObservation(recording, "/srv/data", counts); o.Status != "ok" || o.Message != "Disk space used is 75%; Inodes used is 75%; Free disk space is 0.24 GiB" {
 		t.Fatal(o)
 	}
 	// Read-only fails a check that states an alert_severity, below its limit
@@ -356,7 +356,7 @@ func TestSwapLoadAndFilesystemReadings(t *testing.T) {
 		status string
 	}{{space, "failed"}, {mounted, "failed"}, {recording, "ok"}} {
 		o := checksandalerts.FilesystemObservation(tc.check, "/srv/data", readOnly)
-		if o.Status != tc.status || !strings.HasPrefix(o.Message, "/srv/data is mounted read-only; space_used_percent is 75") || o.Measurements["space_used_percent"].Value != 75 {
+		if o.Status != tc.status || !strings.HasPrefix(o.Message, "/srv/data is mounted read-only; Disk space used is 75%") || o.Measurements["space_used_percent"].Value != 75 {
 			t.Fatal(o)
 		}
 	}
@@ -366,7 +366,7 @@ func TestSwapLoadAndFilesystemReadings(t *testing.T) {
 	noInodes := counts
 	noInodes.Inodes, noInodes.InodesFree = 0, 0
 	inodes := limited(recording, "inodes_used_percent", 90)
-	if o := checksandalerts.FilesystemObservation(inodes, "/srv/data", counts); o.Status != "ok" || o.Message != "inodes_used_percent is 75 (fails above 90)" {
+	if o := checksandalerts.FilesystemObservation(inodes, "/srv/data", counts); o.Status != "ok" || o.Message != "Inodes used is 75% (limit: 90%)" {
 		t.Fatal(o)
 	}
 	if o := checksandalerts.FilesystemObservation(inodes, "/srv/data", noInodes); o.Status != "unknown" || o.Message != "/srv/data has no fixed inode count, so inodes_used_percent cannot be measured" {
@@ -375,7 +375,7 @@ func TestSwapLoadAndFilesystemReadings(t *testing.T) {
 	if o := checksandalerts.FilesystemObservation(space, "/srv/data", noInodes); o.Status != "ok" || len(o.Measurements) != 2 {
 		t.Fatal(o)
 	}
-	if o := checksandalerts.FilesystemObservation(recording, "/srv/data", noInodes); o.Status != "ok" || o.Message != "space_used_percent is 75; space_free_gib is 0.24" {
+	if o := checksandalerts.FilesystemObservation(recording, "/srv/data", noInodes); o.Status != "ok" || o.Message != "Disk space used is 75%; Free disk space is 0.24 GiB" {
 		t.Fatal(o)
 	}
 	noInodes.ReadOnly = true

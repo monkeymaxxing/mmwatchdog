@@ -73,7 +73,7 @@ func (r *ReplyRules) hold(reply string) (holds bool, broken string) {
 		return false, "contains " + strconv.Quote(r.ReplyContains)
 	}
 	if r.ReplyMatchesRegex != "" && !regexp.MustCompile(r.ReplyMatchesRegex).MatchString(reply) {
-		return false, "matches the regular expression " + r.ReplyMatchesRegex
+		return false, "matches the expected reply pattern"
 	}
 	return true, ""
 }

@@ -72,7 +72,7 @@ func openMigrated(t *testing.T, dir string) *store.Store {
 	}
 	t.Cleanup(func() { s.Close() })
 	var version int
-	if e = s.DB.QueryRow("PRAGMA user_version").Scan(&version); e != nil || version != 21 {
+	if e = s.DB.QueryRow("PRAGMA user_version").Scan(&version); e != nil || version != 22 {
 		t.Fatal("migrated format", version, e)
 	}
 	snap, e := s.Load()

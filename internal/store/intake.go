@@ -195,7 +195,7 @@ func Combine(events []checksandalerts.Event, hub string) checksandalerts.Event {
 	}
 	first := events[0]
 	// Members share their severity: see AlertGroupKey.
-	m := checksandalerts.Event{ID: incidents.ID(), FleetIncidentKey: first.FleetIncidentKey, Node: first.Node, CheckGroup: first.CheckGroup, CheckGroups: first.CheckGroups, Check: first.Check, Finding: first.Finding, Type: first.Type, AlertSeverity: first.AlertSeverity, AlertSeveritiesSentForIncident: first.AlertSeveritiesSentForIncident, SendAlertsOnlyToDestinations: first.SendAlertsOnlyToDestinations, At: first.At, Maintenance: first.Maintenance, Destination: first.Destination}
+	m := checksandalerts.Event{ID: incidents.ID(), FleetIncidentKey: first.FleetIncidentKey, Node: first.Node, CheckGroup: first.CheckGroup, CheckGroups: first.CheckGroups, Check: first.Check, Finding: first.Finding, Type: first.Type, AlertSeverity: first.AlertSeverity, AlertSeveritiesSentForIncident: first.AlertSeveritiesSentForIncident, SendAlertsOnlyToDestinations: first.SendAlertsOnlyToDestinations, AlertText: first.AlertText.Clone(), At: first.At, Maintenance: first.Maintenance, Destination: first.Destination}
 	seen := map[string]bool{}
 	nodes := []string{}
 	for _, e := range events {
@@ -218,6 +218,9 @@ func Combine(events []checksandalerts.Event, hub string) checksandalerts.Event {
 		}
 		if e.Finding != m.Finding {
 			m.Finding = ""
+		}
+		if !e.AlertText.Equal(m.AlertText) {
+			m.AlertText = nil
 		}
 		if name := checksandalerts.AlertNode(e, hub); !seen[name] {
 			seen[name] = true
@@ -308,20 +311,29 @@ func groupedChange(m, first checksandalerts.Event, count int, hub string) string
 			return nodes + " no longer watch the MMWatchdog fleet hub; their alerts about the hub are closed"
 		}
 	}
-	about := m.AboutCheck()
+	about := m.DisplayCheck()
 	switch {
-	case m.Type == "failed":
+	case m.Type == "failed" || m.Type == "event_occurred":
+		if m.AlertText != nil && m.AlertText.TitleWhenFailing != "" {
+			return m.AlertText.TitleWhenFailing + " on " + nodes
+		}
 		return about + " failed on " + nodes
 	case raised:
+		if m.AlertText != nil && m.AlertText.TitleWhenFailing != "" {
+			return m.AlertText.TitleWhenFailing + " is now " + now + " on " + nodes
+		}
 		return about + " is now " + now + " on " + nodes
 	case m.Type == "cannot_check":
-		return "MMWatchdog cannot check " + about + " on " + nodes
+		return "Monitoring could not check " + about + " on " + nodes
 	case m.Type == checksandalerts.CannotCheckIncidentEvents.Raised:
-		return "MMWatchdog still cannot check " + about + ", now " + now + " on " + nodes
+		return "Monitoring still cannot check " + about + ", now " + now + " on " + nodes
 	case m.Type == "recovered":
+		if m.AlertText != nil && m.AlertText.TitleWhenOKAgain != "" {
+			return m.AlertText.TitleWhenOKAgain + " on " + nodes
+		}
 		return about + " is ok again on " + nodes
 	case m.Type == "can_check_again":
-		return "MMWatchdog can check " + about + " again on " + nodes
+		return "Monitoring is checking " + about + " again on " + nodes
 	case m.Type == "closed_without_recovery":
 		return about + " incidents closed on " + nodes + ", maybe not fixed"
 	case m.Type == "reminder" && checksandalerts.ReminderIsAboutCannotCheck(first):

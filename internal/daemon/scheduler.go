@@ -74,12 +74,11 @@ func (d *Daemon) schedule(ctx context.Context, now time.Time) {
 		}
 		//nolint:nilaway // Runtime and snapshot checks are allocated from the same definitions; startup and locked updates keep both maps paired.
 		if rc.running || d.running >= d.config.MaxConcurrentChecks {
-			// A run of the check that has its place and is under way brings
-			// its own observation, at the latest a moment after its time
-			// limit (waitForRun), and a check whose run did not end has
-			// said so. Neither has missed an observation for lack of a
-			// place.
-			if d.runsInProgress[key] != nil {
+			// A check that already has a worker goroutine (rc.running) or an
+			// unfinished run in runsInProgress brings its own observation: never
+			// report capacity unavailable while the check's own run is starting,
+			// running, or waiting for d.mu to deliver its result.
+			if rc.running || d.runsInProgress[key] != nil {
 				continue
 			}
 			// Coalesce missed intervals into one unknown observation rather than

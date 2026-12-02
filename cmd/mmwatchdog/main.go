@@ -80,7 +80,7 @@ func usage() {
   mmwatchdog check-now CHECK_GROUP [--count-as-scheduled-run] [--json]
   mmwatchdog check-now CHECK_GROUP --without-daemon [--config-dir DIR] [--json]
   mmwatchdog reload [--json]
-  mmwatchdog maintenance on CHECK_GROUP [CHECK_GROUP ...]|--every-check-group --for DURATION [--reason TEXT] [--without-maintenance-on-and-off-alerts]
+  mmwatchdog maintenance on CHECK_GROUP [CHECK_GROUP ...]|--every-check-group --for DURATION [--reason TEXT] [--without-maintenance-on-and-off-alerts] [--without-reboot-alert]
   mmwatchdog maintenance off CHECK_GROUP [CHECK_GROUP ...]|--every-check-group
   mmwatchdog reset-recovery-attempts CHECK_GROUP
   mmwatchdog send-notice --alert-severity info|warn|sos --title TEXT [--body TEXT] [--destination NAME]
@@ -169,7 +169,7 @@ func run(args []string) (result error) {
 	f := flag.NewFlagSet(command, flag.ContinueOnError)
 	var configDir, officialExtraModuleDir, externalModuleDir, socket, duration, reason, receiverURL, token, trustedCertificateAuthorityFile, nodeGroup string
 	var notice store.NoticeRequest
-	var configOnly, asJSON, everyGroup, withoutDaemon, countAsScheduledRun, referenceOnly, withoutMaintenanceOnAndOffAlerts bool
+	var configOnly, asJSON, everyGroup, withoutDaemon, countAsScheduledRun, referenceOnly, withoutMaintenanceOnAndOffAlerts, withoutRebootAlert bool
 	switch command {
 	case "version", "validate", "status", "config", "events", "check-now", "fleet", "describe-module", "module-usage", "reload":
 		f.BoolVar(&asJSON, "json", false, "JSON output")
@@ -226,6 +226,7 @@ func run(args []string) (result error) {
 			f.StringVar(&duration, "for", "", "how long the maintenance lasts, such as 1h or 30d")
 			f.StringVar(&reason, "reason", "", "why maintenance is needed")
 			f.BoolVar(&withoutMaintenanceOnAndOffAlerts, "without-maintenance-on-and-off-alerts", false, "record maintenance start and end without sending alerts about maintenance start or end")
+			f.BoolVar(&withoutRebootAlert, "without-reboot-alert", false, "record a reboot during this maintenance window without sending a reboot alert")
 			_ = f.Parse(rest[:1]) // prints the flags and returns flag.ErrHelp
 			return nil
 		}
@@ -238,6 +239,7 @@ func run(args []string) (result error) {
 			f.StringVar(&duration, "for", "", "how long the maintenance lasts, such as 1h or 30d")
 			f.StringVar(&reason, "reason", "", "why maintenance is needed")
 			f.BoolVar(&withoutMaintenanceOnAndOffAlerts, "without-maintenance-on-and-off-alerts", false, "record maintenance start and end without sending alerts about maintenance start or end")
+			f.BoolVar(&withoutRebootAlert, "without-reboot-alert", false, "record a reboot during this maintenance window without sending a reboot alert")
 		}
 	}
 	if command == "heartbeat" {
@@ -574,7 +576,7 @@ func run(args []string) (result error) {
 				}
 			}
 			path += "/" + action + "/" + neturl.PathEscape(strings.Join(checkGroups, ","))
-			body, _ = json.Marshal(map[string]any{"for": duration, "reason": reason, "user": invokingUser(), "without_maintenance_on_and_off_alerts": withoutMaintenanceOnAndOffAlerts})
+			body, _ = json.Marshal(map[string]any{"for": duration, "reason": reason, "user": invokingUser(), "without_maintenance_on_and_off_alerts": withoutMaintenanceOnAndOffAlerts, "without_reboot_alert": withoutRebootAlert})
 		}
 		if command == "reset-recovery-attempts" {
 			if name == "" {
@@ -650,6 +652,9 @@ func run(args []string) (result error) {
 				fmt.Print(maintenanceOnText(checkGroups, everyGroup, reply.Maintenance.Until, duration))
 				if reply.Maintenance.WithoutMaintenanceOnAndOffAlerts {
 					fmt.Println("  Maintenance start and end are not announced.")
+				}
+				if reply.Maintenance.WithoutRebootAlert {
+					fmt.Println("  A reboot during this window is not announced.")
 				}
 			}
 			return maintenanceReportedToTheHub(action, everyGroup, reply.FleetHubAcceptedTheReport, reply.FleetHubReportError)

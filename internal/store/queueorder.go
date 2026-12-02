@@ -35,7 +35,7 @@ func outboxOrderOf(event checksandalerts.Event) (urgent bool, key string, closes
 		severity = a.Severity
 	}
 	closes = checksandalerts.Closes(event.Type) || strings.HasPrefix(severity, "resolved-")
-	urgent = severity == "sos" && !closes && event.Type != "notice" && checksandalerts.BelongsToAnIncident(event.Type)
+	urgent = severity == "sos" && !closes && event.Type != "notice" && (checksandalerts.BelongsToAnIncident(event.Type) || event.Type == "event_occurred")
 	return urgent, event.FleetIncidentKey, closes
 }
 

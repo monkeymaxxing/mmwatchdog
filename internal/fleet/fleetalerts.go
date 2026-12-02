@@ -239,7 +239,7 @@ func (h HubSender) Send(ctx context.Context, event checksandalerts.Event) error 
 	return nil
 }
 
-var Notifying = map[string]bool{"failed": true, "recovered": true, "cannot_check": true, "can_check_again": true, "closed_without_recovery": true, "maintenance_on": true, "maintenance_off": true, "rebooted": true, "notice": true, "reminder": true,
+var Notifying = map[string]bool{"failed": true, "event_occurred": true, "recovered": true, "cannot_check": true, "can_check_again": true, "closed_without_recovery": true, "maintenance_on": true, "maintenance_off": true, "rebooted": true, "notice": true, "reminder": true,
 	checksandalerts.FailureIncidentEvents.Raised: true, checksandalerts.CannotCheckIncidentEvents.Raised: true, checksandalerts.ExactFindingChanged: true}
 
 // ValidExactFinding reports an exact finding that a node may send: plain
@@ -453,7 +453,7 @@ func (h *Hub) Late(event checksandalerts.Event, now time.Time) checksandalerts.E
 		return addToAlert(event, fmt.Sprintf("%s The MMWatchdog fleet hub waits %d minutes after maintenance ends on every affected node before sending the end alert. The wait combines maintenance alerts from a deployment across several nodes into one start alert and one end alert", ended, int(groupQuiet.Minutes())))
 	}
 	// An update of a grouped key happened when the hub sent it.
-	if event.Maintenance != nil || event.Type == "rebooted" || event.Type == "notice" || event.Type == checksandalerts.FindingNodesChanged {
+	if event.Maintenance != nil || event.Type == "rebooted" || event.Type == "notice" || event.Type == "event_occurred" || event.Type == checksandalerts.FindingNodesChanged {
 		return event
 	}
 	silence := event.CheckGroup == checksandalerts.NodeReportsCheckGroup && event.Node == h.Name

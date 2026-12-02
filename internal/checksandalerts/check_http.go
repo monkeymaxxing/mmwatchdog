@@ -197,13 +197,16 @@ func (h *HTTP) Run(ctx context.Context, r *CheckRun) Observation {
 	case err != nil:
 		return Result("failed", err.Error())
 	case h.ResponseBodyContains != "" && !bytes.Contains(response.Body, []byte(h.ResponseBodyContains)):
-		return Result("failed", "HTTP response body does not contain the text in response_body_contains")
+		return Result("failed", "HTTP response body did not contain the expected text")
 	case h.ResponseBodyDoesNotContain != "" && bytes.Contains(response.Body, []byte(h.ResponseBodyDoesNotContain)):
-		return Result("failed", "HTTP response body contains the text in response_body_does_not_contain")
+		return Result("failed", "HTTP response body contained forbidden text")
 	case h.ResponseBodyMatchesRegex != "" && !regexp.MustCompile(h.ResponseBodyMatchesRegex).Match(response.Body):
-		return Result("failed", "HTTP response body does not match response_body_matches_regex")
+		return Result("failed", "HTTP response body did not match the expected pattern")
 	}
-	return Result("ok", fmt.Sprintf("HTTP %d and configured content match", response.StatusCode))
+	if h.hasContentRules() {
+		return Result("ok", fmt.Sprintf("HTTP %d and expected content matched", response.StatusCode))
+	}
+	return Result("ok", fmt.Sprintf("HTTP %d", response.StatusCode))
 }
 
 // httpStatusCodeList writes the accepted status codes for a message: "200",

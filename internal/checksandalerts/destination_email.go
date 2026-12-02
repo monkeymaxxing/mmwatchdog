@@ -15,6 +15,7 @@ import (
 	"net/textproto"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -445,20 +446,28 @@ func emailMessage(m Email, event Event, onlyTheTitle bool, now time.Time) []byte
 	if encoded := mime.QEncoding.Encode("utf-8", subject); encoded != subject {
 		subject = "\r\n " + strings.ReplaceAll(encoded, "?= =?", "?=\r\n =?")
 	}
-	var b bytes.Buffer
-	for _, header := range [][2]string{
+	domain := m.From[strings.LastIndex(m.From, "@")+1:]
+	headers := [][2]string{
 		{"From", m.From},
 		{"To", strings.Join(m.To, ",\r\n ")},
 		{"Subject", subject},
 		{"Date", now.UTC().Format("Mon, 02 Jan 2006 15:04:05 -0700")},
-		{"Message-ID", "<" + event.ID + "@" + m.From[strings.LastIndex(m.From, "@")+1:] + ">"},
+		{"Message-ID", "<" + event.ID + "@" + domain + ">"},
+	}
+	if threadID := emailThreadID(event); threadID != "" {
+		anchor := "<incident-" + threadID + "@" + domain + ">"
+		headers = append(headers, [2]string{"In-Reply-To", anchor}, [2]string{"References", anchor})
+	}
+	headers = append(headers,
 		// A mail program that answers on its own, such as an out-of-office
 		// reply, does not answer a message marked as written by a program.
-		{"Auto-Submitted", "auto-generated"},
-		{"MIME-Version", "1.0"},
-		{"Content-Type", "text/plain; charset=utf-8"},
-		{"Content-Transfer-Encoding", "quoted-printable"},
-	} {
+		[2]string{"Auto-Submitted", "auto-generated"},
+		[2]string{"MIME-Version", "1.0"},
+		[2]string{"Content-Type", "text/plain; charset=utf-8"},
+		[2]string{"Content-Transfer-Encoding", "quoted-printable"},
+	)
+	var b bytes.Buffer
+	for _, header := range headers {
 		b.WriteString(header[0] + ": " + header[1] + "\r\n")
 	}
 	b.WriteString("\r\n")
@@ -478,6 +487,24 @@ func emailMessage(m Email, event Event, onlyTheTitle bool, now time.Time) []byte
 	_, _ = encoded.Write([]byte(text))
 	_ = encoded.Close()
 	return b.Bytes()
+}
+
+var safeEmailThreadIDPattern = regexp.MustCompile(`^[A-Za-z0-9._-]{1,128}$`)
+
+// emailThreadID returns a stable, header-safe identifier for threading
+// follow-up emails (raises, reminders, grouped updates, recoveries) with the
+// opening alert. Preferring FleetIncidentKey keeps single-node openings,
+// grouped hub follow-ups, and recoveries on the same thread; falling back to
+// Incident handles alerts constructed without a fleet incident key.
+func emailThreadID(event Event) string {
+	id := event.FleetIncidentKey
+	if id == "" {
+		id = event.Incident
+	}
+	if !safeEmailThreadIDPattern.MatchString(id) {
+		return ""
+	}
+	return id
 }
 
 // emailDescription is what "mmwatchdog describe-module email" shows, and what

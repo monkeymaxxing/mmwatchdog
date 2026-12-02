@@ -3,6 +3,7 @@ package checksandalerts
 import (
 	"context"
 	"crypto/x509"
+	"fmt"
 	"path/filepath"
 	"time"
 
@@ -56,7 +57,19 @@ func (t *TLS) Run(ctx context.Context, _ *CheckRun) Observation {
 		return Result("failed", err.Error())
 	}
 	left := time.Until(expires)
-	o := Result("ok", "TLS certificate is valid")
+	okMsg := "TLS certificate is valid"
+	switch {
+	case left >= 24*time.Hour:
+		days := int(left / (24 * time.Hour))
+		okMsg = fmt.Sprintf("TLS certificate is valid (expires in %s)", countOf(days, "day", "days"))
+	case left >= time.Hour:
+		hours := int(left / time.Hour)
+		okMsg = fmt.Sprintf("TLS certificate is valid (expires in %s)", countOf(hours, "hour", "hours"))
+	case left >= time.Minute:
+		mins := int(left / time.Minute)
+		okMsg = fmt.Sprintf("TLS certificate is valid (expires in %s)", countOf(mins, "minute", "minutes"))
+	}
+	o := Result("ok", okMsg)
 	o.Measurements = map[string]Measurement{"certificate_expires_in_seconds": {left.Seconds(), "seconds"}}
 	if left <= t.FailWhenCertificateExpiresWithin.Value() {
 		o.Status = "failed"

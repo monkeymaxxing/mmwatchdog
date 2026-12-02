@@ -84,6 +84,9 @@ type CheckState struct {
 	// AlertSeveritySettings are the check's alert_severity and
 	// raise_to_sos_after_failing_for.
 	AlertSeveritySettings checksandalerts.AlertSeveritySettings `json:"alert_severity_settings"`
+	// AlertText holds optional human-written wording for the check's alerts
+	// and status. Kept out of check identity and refreshed on reload.
+	AlertText *checksandalerts.AlertText `json:"alert_text,omitempty"`
 	// SendAlertsOnlyToDestinations are the destinations the check names,
 	// when it names its destinations; every event of the check carries them.
 	SendAlertsOnlyToDestinations *[]string `json:"send_alerts_only_to_destinations,omitempty"`
@@ -128,6 +131,13 @@ type CheckState struct {
 	// opens no failure incident, and each finding has one of its own, in
 	// Findings.
 	OneIncidentForEachFinding bool `json:"one_incident_for_each_finding,omitempty"`
+	// OneShotEvent marks a check that detects point-in-time events (such as
+	// matching log lines or kernel OOM kills) rather than an ongoing state.
+	// It announces the event once, suppresses duplicate alerts during the
+	// burst cooldown (recovered_after_healthy_for), and resets quietly when
+	// the burst ends without sending a recovery alert or entering fleet
+	// incident sets.
+	OneShotEvent bool `json:"one_shot_event,omitempty"`
 	// Findings holds, by the ID of the finding, the state of each finding
 	// of the check that is in a failing time or has an incident that is open
 	// or still announced: for an every_systemd_unit check, each failed
@@ -282,6 +292,7 @@ func (s Snapshot) Clone() Snapshot {
 // clone is a deep copy of a check's state, with the states of its findings.
 func (s *CheckState) clone() *CheckState {
 	clone := *s
+	clone.AlertText = s.AlertText.Clone()
 	if s.SendAlertsOnlyToDestinations != nil {
 		names := slices.Clone(*s.SendAlertsOnlyToDestinations)
 		clone.SendAlertsOnlyToDestinations = &names
@@ -429,10 +440,10 @@ func (s *CheckState) FindingStates() []*CheckState {
 	units := make([]*CheckState, 0, len(s.Findings))
 	for _, name := range checksandalerts.Names(s.Findings) {
 		unit := s.Findings[name]
-		unit.CheckGroup, unit.Check, unit.Finding = s.CheckGroup, s.Check, name                                                 //nolint:nilaway // FindingStates visits existing findings; observeFindings allocates each entry, and snapshot cloning preserves allocated entries.
-		unit.Source, unit.Timing = s.Source, s.Timing                                                                           //nolint:nilaway // FindingStates visits existing findings; observeFindings allocates each entry, and snapshot cloning preserves allocated entries.
-		unit.AlertSeveritySettings, unit.SendAlertsOnlyToDestinations = s.AlertSeveritySettings, s.SendAlertsOnlyToDestinations //nolint:nilaway // FindingStates visits existing findings; observeFindings allocates each entry, and snapshot cloning preserves allocated entries.
-		unit.QuietNowWhileCheckFails, unit.KeepsTheseChecksQuiet = s.QuietNowWhileCheckFails, s.KeepsTheseChecksQuiet           //nolint:nilaway // EndMaintenance visits existing checks; ReconcileOne and Store.Load allocate every entry, and daemon locking prevents removal during iteration. FindingStates visits existing findings; observeFindings allocates each entry, and snapshot cloning preserves allocated entries.
+		unit.CheckGroup, unit.Check, unit.Finding = s.CheckGroup, s.Check, name                                                                              //nolint:nilaway // FindingStates visits existing findings; observeFindings allocates each entry, and snapshot cloning preserves allocated entries.
+		unit.Source, unit.Timing = s.Source, s.Timing                                                                                                        //nolint:nilaway // FindingStates visits existing findings; observeFindings allocates each entry, and snapshot cloning preserves allocated entries.
+		unit.AlertSeveritySettings, unit.AlertText, unit.SendAlertsOnlyToDestinations = s.AlertSeveritySettings, s.AlertText, s.SendAlertsOnlyToDestinations //nolint:nilaway // FindingStates visits existing findings; observeFindings allocates each entry, and snapshot cloning preserves allocated entries.
+		unit.QuietNowWhileCheckFails, unit.KeepsTheseChecksQuiet = s.QuietNowWhileCheckFails, s.KeepsTheseChecksQuiet                                        //nolint:nilaway // EndMaintenance visits existing checks; ReconcileOne and Store.Load allocate every entry, and daemon locking prevents removal during iteration. FindingStates visits existing findings; observeFindings allocates each entry, and snapshot cloning preserves allocated entries.
 		units = append(units, unit)
 	}
 	return units
@@ -579,7 +590,7 @@ func (s *Snapshot) EndMaintenance(windows []string, now time.Time, message strin
 		if !open {
 			continue
 		}
-		key := w.Until.UTC().Format(time.RFC3339Nano) + "\x00" + w.Reason + "\x00" + w.User + "\x00" + fmt.Sprint(w.WithoutMaintenanceOnAndOffAlerts)
+		key := w.Until.UTC().Format(time.RFC3339Nano) + "\x00" + w.Reason + "\x00" + w.User + "\x00" + fmt.Sprint(w.WithoutMaintenanceOnAndOffAlerts) + "\x00" + fmt.Sprint(w.WithoutRebootAlert)
 		if together[key] == nil {
 			order = append(order, key)
 		}
@@ -636,7 +647,7 @@ func (s *CheckState) Event(t *Track, kind, incident, msg string, at time.Time, n
 	// A check that names no destination at all, with an empty list, sends
 	// no new alert. Closing an announced incident still reaches its recipients.
 	silent := s.SendAlertsOnlyToDestinations != nil && len(*s.SendAlertsOnlyToDestinations) == 0 && !checksandalerts.Closes(kind)
-	e := checksandalerts.Event{ID: ID(), Incident: incident, CheckGroup: s.CheckGroup, Check: s.Check, Finding: s.Finding, Type: kind, AlertSeverity: t.AlertSeverity, At: at, Message: msg, Notify: notify && !silent, Evidence: evidence, SendAlertsOnlyToDestinations: s.SendAlertsOnlyToDestinations}
+	e := checksandalerts.Event{ID: ID(), Incident: incident, CheckGroup: s.CheckGroup, Check: s.Check, Finding: s.Finding, Type: kind, AlertSeverity: t.AlertSeverity, At: at, Message: msg, Notify: notify && !silent, Evidence: evidence, SendAlertsOnlyToDestinations: s.SendAlertsOnlyToDestinations, AlertText: s.AlertText.Clone()}
 	// Every alert about a finding with an exact finding names the latest
 	// one, so the hub groups each by it (checksandalerts.HasExactFinding).
 	if t.CurrentExactFinding != "" {
@@ -743,13 +754,16 @@ func (s *CheckState) Observe(o checksandalerts.Observation, t checksandalerts.Ti
 		s.endFailingTime()
 		return nil
 	}
-	events := s.advance(&s.CannotCheckIncident, checksandalerts.CannotCheckIncidentEvents, o, false, true, suppressed, "MMWatchdog can run the check again", t, "")
+	events := s.advance(&s.CannotCheckIncident, checksandalerts.CannotCheckIncidentEvents, o, false, true, suppressed, canCheckAgainMessage(s.CannotCheckIncident, o), t, "")
 	if s.OneIncidentForEachFinding {
 		events = append(events, s.observeFindings(o, t, suppressed)...)
 		if o.Status != "failed" && now.Sub(s.HealthySince) >= t.RecoveredAfterHealthyFor.Value() {
 			s.endFailingTime()
 		}
 		return events
+	}
+	if s.OneShotEvent {
+		return append(events, s.observeOneShotEvent(o, t, suppressed, severity)...)
 	}
 	if o.Status == "failed" {
 		failingFor := now.Sub(s.FailingSince)
@@ -765,6 +779,94 @@ func (s *CheckState) Observe(o checksandalerts.Observation, t checksandalerts.Ti
 		s.endFailingTime()
 	}
 	return events
+}
+
+func formatShortDuration(d time.Duration) string {
+	d = d.Round(time.Second)
+	if d < time.Minute {
+		return fmt.Sprintf("%ds", int(d.Seconds()))
+	}
+	if d < time.Hour {
+		m := int(d / time.Minute)
+		s := int((d % time.Minute) / time.Second)
+		if s == 0 {
+			return fmt.Sprintf("%dm", m)
+		}
+		return fmt.Sprintf("%dm %ds", m, s)
+	}
+	h := int(d / time.Hour)
+	m := int((d % time.Hour) / time.Minute)
+	if m == 0 {
+		return fmt.Sprintf("%dh", h)
+	}
+	return fmt.Sprintf("%dh %dm", h, m)
+}
+
+func canCheckAgainMessage(track Track, o checksandalerts.Observation) string {
+	since := track.Opened
+	if track.Evidence != nil && !track.Evidence.CannotCheckSince.IsZero() {
+		since = track.Evidence.CannotCheckSince
+	}
+	head := "Monitoring is checking again now."
+	if !since.IsZero() && o.At.After(since) {
+		if d := o.At.Sub(since).Round(time.Second); d >= time.Second {
+			head = "Monitoring could not check for " + formatShortDuration(d) + ", and is checking again now."
+		}
+	}
+	switch o.Status {
+	case "ok":
+		if o.Message != "" {
+			return head + "\nCurrent check result: ok (" + o.Message + "). No action needed."
+		}
+		return head + "\nCurrent check result: ok. No action needed."
+	case "failed":
+		if o.Message != "" {
+			return head + "\nCurrent check result: failed (" + o.Message + ")."
+		}
+		return head + "\nCurrent check result: failed."
+	default:
+		return head
+	}
+}
+
+// observeOneShotEvent handles point-in-time event checks (log_lines pattern
+// matches and out_of_memory_kills). A matching run emits one event_occurred
+// alert and starts a burst-cooldown period using FailureIncident; repeated
+// matches during the cooldown send no duplicate alert. Once healthy for
+// recovered_after_healthy_for, the cooldown ends quietly with no recovery alert.
+func (s *CheckState) observeOneShotEvent(o checksandalerts.Observation, timing checksandalerts.Timing, suppressed bool, severity string) []checksandalerts.Event {
+	t := &s.FailureIncident
+	if o.Status == "failed" {
+		events := []checksandalerts.Event{}
+		if t.Incident == "" {
+			if config.SeverityRank(severity) < 0 {
+				log.Printf("internal error: %s/%s recorded an event without an alert severity; sending it as sos", s.CheckGroup, s.Check)
+				severity = "sos"
+			}
+			t.Incident, t.Opened, t.AlertSeverity = ID(), o.At, severity
+			t.Evidence = checksandalerts.CaptureEvidence(t.Incident, o, s.Source, timing)
+			t.Evidence.FailingSince = s.FailingSince
+			if suppressed {
+				message := o.Message
+				if s.QuietNowWhileCheckFails == "" {
+					message += " (no alert sent: alerts were paused by a maintenance window)"
+				}
+				events = append(events, s.Event(t, "event_occurred", t.Incident, message, o.At, false))
+				return events
+			}
+		}
+		if !suppressed && t.Announced == "" {
+			t.Announced = t.Incident
+			t.AnnouncedAlertSeverities = []string{t.AlertSeverity}
+			events = append(events, s.Event(t, "event_occurred", t.Incident, o.Message, o.At, true))
+		}
+		return events
+	}
+	if o.At.Sub(s.HealthySince) >= timing.RecoveredAfterHealthyFor.Value() {
+		*t = Track{}
+		s.endFailingTime()
+	}
+	return nil
 }
 
 // advance applies the lifecycle table in docs/changing-mmwatchdog/implementation-rules.md to one track.
@@ -862,11 +964,12 @@ func (s *CheckState) reminders(destinations map[string]checksandalerts.Destinati
 		kinds checksandalerts.TrackEvents
 	}{{&s.CannotCheckIncident, checksandalerts.CannotCheckIncidentEvents}, {&s.FailureIncident, checksandalerts.FailureIncidentEvents}} {
 		t := track.t
-		if !t.reminding() || leaveOutExactFindings && s.Finding != "" && t.CurrentExactFinding != "" {
+		if (s.OneShotEvent && t == &s.FailureIncident) || !t.reminding() || leaveOutExactFindings && s.Finding != "" && t.CurrentExactFinding != "" {
 			continue
 		}
-		opened := t.Opened.UTC().Format("15:04 UTC")
-		msg := checksandalerts.ReminderMessage(track.kinds, checksandalerts.AboutCheck(s.CheckGroup, s.Check, s.Finding), opened, s.Last.Message)
+		opened := checksandalerts.ClockTime(t.Opened, now)
+		subject := checksandalerts.Event{CheckGroup: s.CheckGroup, Check: s.Check, Finding: s.Finding, AlertText: s.AlertText}.DisplayCheck()
+		msg := checksandalerts.ReminderMessage(track.kinds, subject, opened, s.Last.Message)
 		if s.CheckGroup == checksandalerts.NodeReportsCheckGroup {
 			// The latest message of a check of the fleet says since when
 			// no report has arrived (Daemon.silenceMessage).
@@ -904,7 +1007,7 @@ func (s *CheckState) reminders(destinations map[string]checksandalerts.Destinati
 // every_systemd_unit check, has an announced incident that is still
 // open.
 func (s *CheckState) Reminding() bool {
-	if s.FailureIncident.reminding() || s.CannotCheckIncident.reminding() {
+	if (!s.OneShotEvent && s.FailureIncident.reminding()) || s.CannotCheckIncident.reminding() {
 		return true
 	}
 	for _, unit := range s.Findings {
@@ -1028,7 +1131,24 @@ func (s *Snapshot) ReconcileOne(c *config.Config, key string, d *config.Definiti
 		// once, and the new state keeps the module's choice.
 		findingsChanged := d != nil && st.OneIncidentForEachFinding != d.Check.Module().OneIncidentForEachFinding
 		if d != nil && st.Fingerprint == d.Identity() && !findingsChanged {
-			source, recordsOnly := c.CheckSource(d.CheckGroup, d.Name), d.CheckWithSeverity().RecordsOnly()
+			source, recordsOnly, oneShot := c.CheckSource(d.CheckGroup, d.Name), d.CheckWithSeverity().RecordsOnly(), d.Check.OpensIncidentAtFirstEvent()
+			if st.OneShotEvent != oneShot {
+				st.Touch()
+				if oneShot {
+					// Upgrading an event check from an older state that tracked a
+					// FailureIncident as an ongoing incident: retire any open or
+					// announced incident explicitly with closed_without_recovery so
+					// standalone and hub fleet_incident_set rows close cleanly
+					// instead of stranding or synthesizing a false "recovered" alert,
+					// while keeping module state (log position / OOM counter) intact.
+					events = append(events, st.retire(&st.FailureIncident, "this event check no longer tracks recovery after an event; MMWatchdog does not know whether the problem is fixed", now)...)
+					st.endFailingTime()
+				} else {
+					st.FailureIncident = Track{}
+					st.endFailingTime()
+				}
+				st.OneShotEvent = oneShot
+			}
 			if st.Source != source || st.Timing != d.Timing || st.RecordsOnly != recordsOnly {
 				st.Touch()
 				st.Source, st.Timing, st.RecordsOnly = source, d.Timing, recordsOnly
@@ -1037,6 +1157,10 @@ func (s *Snapshot) ReconcileOne(c *config.Config, key string, d *config.Definiti
 				st.Touch()
 				// The scheduler tick raises open incidents to it.
 				st.AlertSeveritySettings = d.Severity
+			}
+			if !st.AlertText.Equal(d.AlertText) {
+				st.Touch()
+				st.AlertText = d.AlertText.Clone()
 			}
 			if !sameNames(st.SendAlertsOnlyToDestinations, d.SendAlertsOnlyToDestinations) {
 				st.Touch()
@@ -1057,7 +1181,11 @@ func (s *Snapshot) ReconcileOne(c *config.Config, key string, d *config.Definiti
 		if findingsChanged {
 			reason = findingsChangeReason(d.Check.Module().OneIncidentForEachFinding)
 		}
-		events = append(events, st.retire(&st.FailureIncident, reason, now)...)
+		if !st.OneShotEvent {
+			events = append(events, st.retire(&st.FailureIncident, reason, now)...)
+		} else {
+			st.FailureIncident = Track{}
+		}
 		events = append(events, st.retire(&st.CannotCheckIncident, reason, now)...)
 		// A changed or removed every_systemd_unit check closes the
 		// incident of each failed unit too.
@@ -1074,10 +1202,12 @@ func (s *Snapshot) ReconcileOne(c *config.Config, key string, d *config.Definiti
 	st.Source = c.CheckSource(d.CheckGroup, d.Name)
 	st.Timing = d.Timing
 	st.AlertSeveritySettings = d.Severity
+	st.AlertText = d.AlertText.Clone()
 	st.SendAlertsOnlyToDestinations = d.SendAlertsOnlyToDestinations
 	st.QuietWhileTheseChecksFail, st.KeepsTheseChecksQuiet = d.QuietWhileTheseChecksFail, d.KeepsTheseChecksQuiet
 	st.RecordsOnly = d.CheckWithSeverity().RecordsOnly()
 	st.OneIncidentForEachFinding = d.Check.Module().OneIncidentForEachFinding
+	st.OneShotEvent = d.Check.OpensIncidentAtFirstEvent()
 	if d.Heartbeat != nil {
 		st.Deadline = now.Add(d.Heartbeat.MaxTimeBetweenHeartbeats.Value())
 		st.Last.Message = "no heartbeat has arrived yet"
@@ -1122,6 +1252,10 @@ func (s CheckState) Summary(now time.Time, needsFresh bool) string {
 // or quiet time holds the check's alerts back.
 func (s *CheckStatus) MarkReminderEligible(heldBack bool) {
 	for _, t := range []*Track{&s.FailureIncident, &s.CannotCheckIncident} {
+		if s.OneShotEvent && t == &s.FailureIncident {
+			t.ReminderEligible = false
+			continue
+		}
 		t.ReminderEligible = !heldBack && t.reminding()
 	}
 	for name, finding := range s.FindingStatuses {
@@ -1147,6 +1281,8 @@ func (s CheckStatus) Explanation() string {
 		return "no current result; the failure alert stays open: " + s.Last.Message
 	case s.NeedsFresh && s.Last.Status != "unknown":
 		return "waiting for a new run; the earlier result no longer counts: " + s.Last.Message
+	case s.State == "confirming_recovery" && s.OneShotEvent:
+		return fmt.Sprintf("recent event recorded; duplicate alerts are quieted until %s without another match: %s", s.Timing.RecoveredAfterHealthyFor, s.Last.Message)
 	case s.State == "confirming_recovery":
 		return fmt.Sprintf("the latest run is healthy; the alert closes once the check has been healthy for %s (recovered_after_healthy_for): %s", s.Timing.RecoveredAfterHealthyFor, s.Last.Message)
 	case s.State == "confirming_failure" && s.Last.Status != "failed":
@@ -1176,6 +1312,7 @@ type Attention struct {
 	// every_systemd_unit check: each unit with an open incident has an
 	// entry of its own.
 	Finding       string    `json:"finding,omitempty"`
+	WhatIsChecked string    `json:"what_is_checked,omitempty"`
 	State         string    `json:"state"`
 	AlertSeverity string    `json:"alert_severity,omitempty"`
 	Since         time.Time `json:"since,omitzero"`
@@ -1196,6 +1333,10 @@ func Summarize(checks map[string]CheckStatus, storageError string) StatusSummary
 	summary := StatusSummary{Attention: []Attention{}}
 	for _, key := range checksandalerts.Names(checks) {
 		st := checks[key]
+		whatIsChecked := ""
+		if st.AlertText != nil {
+			whatIsChecked = st.AlertText.WhatIsChecked
+		}
 		for _, name := range checksandalerts.Names(st.FindingStatuses) {
 			if unit := st.FindingStatuses[name]; unit.FailureIncident.Incident != "" {
 				summary.ExitCode = HealthExitCode(summary.ExitCode, 1)
@@ -1206,7 +1347,7 @@ func Summarize(checks map[string]CheckStatus, storageError string) StatusSummary
 				if severity == "" {
 					severity = st.AlertSeveritySettings.AlertSeverity
 				}
-				summary.Attention = append(summary.Attention, Attention{Check: key, Finding: name, State: unit.State, AlertSeverity: severity, Since: unit.FailureIncident.Opened, Message: unit.Explanation()})
+				summary.Attention = append(summary.Attention, Attention{Check: key, Finding: name, WhatIsChecked: whatIsChecked, State: unit.State, AlertSeverity: severity, Since: unit.FailureIncident.Opened, Message: unit.Explanation()})
 			}
 		}
 		unknown := st.State != "waiting_for_first_report" && st.State != "waiting_for_first_heartbeat" && st.ObservationUnknown()
@@ -1234,7 +1375,7 @@ func Summarize(checks map[string]CheckStatus, storageError string) StatusSummary
 		if unknown {
 			summary.ExitCode = HealthExitCode(summary.ExitCode, 3)
 		}
-		summary.Attention = append(summary.Attention, Attention{Check: key, State: st.State, AlertSeverity: severity, Since: since, Message: st.Explanation()})
+		summary.Attention = append(summary.Attention, Attention{Check: key, WhatIsChecked: whatIsChecked, State: st.State, AlertSeverity: severity, Since: since, Message: st.Explanation()})
 	}
 	if storageError != "" {
 		summary.ExitCode = HealthExitCode(summary.ExitCode, 3)

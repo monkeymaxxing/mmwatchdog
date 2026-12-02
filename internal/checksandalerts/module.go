@@ -410,10 +410,12 @@ func (c NamedCheck) MarshalJSON() ([]byte, error) {
 	return marshalWithModule(struct {
 		checkSettings
 		AlertAfterFailingFor             Duration `json:"alert_after_failing_for,omitempty"`
+		AlertAfterCannotCheckFor         Duration `json:"alert_after_cannot_check_for,omitempty"`
 		RecoveredAfterHealthyFor         Duration `json:"recovered_after_healthy_for,omitempty"`
 		AlertAfterFailingForStatedOn     string   `json:"alert_after_failing_for_stated_on,omitempty"`
+		AlertAfterCannotCheckForStatedOn string   `json:"alert_after_cannot_check_for_stated_on,omitempty"`
 		RecoveredAfterHealthyForStatedOn string   `json:"recovered_after_healthy_for_stated_on,omitempty"`
-	}{checkSettings(c.Check), c.AlertAfterFailingFor, c.RecoveredAfterHealthyFor, c.AlertAfterFailingForStatedOn, c.RecoveredAfterHealthyForStatedOn}, c.ModuleName(), c.inputsOrNil())
+	}{checkSettings(c.Check), c.AlertAfterFailingFor, c.AlertAfterCannotCheckFor, c.RecoveredAfterHealthyFor, c.AlertAfterFailingForStatedOn, c.AlertAfterCannotCheckForStatedOn, c.RecoveredAfterHealthyForStatedOn}, c.ModuleName(), c.inputsOrNil())
 }
 
 func (g CheckGroup) MarshalJSON() ([]byte, error) {

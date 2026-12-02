@@ -229,11 +229,11 @@ func TestPingCheckOnThisMachine(t *testing.T) {
 	}
 	reading := o.Measurements["round_trip_milliseconds"]
 	if o.Status != "ok" || reading.Unit != "milliseconds" || reading.Value <= 0 || reading.Value > 1000 ||
-		!strings.HasPrefix(o.Message, "round_trip_milliseconds is ") || !strings.Contains(o.Message, " (fails above 1000); 127.0.0.1 answered a ping request in ") {
+		!strings.HasPrefix(o.Message, "Round-trip time is ") || !strings.Contains(o.Message, " ms (limit: 1000 ms); 127.0.0.1 answered a ping request in ") {
 		t.Fatal(o)
 	}
 	check.FailWhenMeasurementAbove = map[string]float64{"round_trip_milliseconds": 0}
-	if o := checksandalerts.RunCheck(ctx, checksandalerts.NewCheckRun(check, checksandalerts.Timing{})); o.Status != "failed" || !strings.Contains(o.Message, " (fails above 0); 127.0.0.1 answered") {
+	if o := checksandalerts.RunCheck(ctx, checksandalerts.NewCheckRun(check, checksandalerts.Timing{})); o.Status != "failed" || !strings.Contains(o.Message, " ms (limit: 0 ms); 127.0.0.1 answered") {
 		t.Fatal(o)
 	}
 	// The name of this machine in the message, with the address.
@@ -371,15 +371,15 @@ func TestFileCheck(t *testing.T) {
 		t.Fatal(o)
 	}
 	fresh := checksandalerts.Check{FailWhenMeasurementAbove: map[string]float64{"file_age_hours": 26}, FailWhenMeasurementBelow: map[string]float64{"file_size_mib": 1}}
-	if o := observe(checksandalerts.File{}, fresh); o.Status != "ok" || !strings.HasPrefix(o.Message, "file_age_hours is 3 (fails above 26); file_size_mib is 2 (fails below 1); "+path+" exists") {
+	if o := observe(checksandalerts.File{}, fresh); o.Status != "ok" || !strings.HasPrefix(o.Message, "File age is 3 hours (limit: 26 hours); File size is 2 MiB (minimum: 1 MiB); "+path+" exists") {
 		t.Fatal(o)
 	}
 	fresh.FailWhenMeasurementAbove = map[string]float64{"file_age_hours": 2}
-	if o := observe(checksandalerts.File{}, fresh); o.Status != "failed" || !strings.HasPrefix(o.Message, "file_age_hours is 3 (fails above 2); ") {
+	if o := observe(checksandalerts.File{}, fresh); o.Status != "failed" || !strings.HasPrefix(o.Message, "File age is 3 hours (limit: 2 hours); ") {
 		t.Fatal(o)
 	}
 	fresh.FailWhenMeasurementBelow = map[string]float64{"file_size_mib": 3}
-	if o := observe(checksandalerts.File{}, checksandalerts.Check{FailWhenMeasurementBelow: fresh.FailWhenMeasurementBelow}); o.Status != "failed" || !strings.HasPrefix(o.Message, "file_size_mib is 2 (fails below 3); ") {
+	if o := observe(checksandalerts.File{}, checksandalerts.Check{FailWhenMeasurementBelow: fresh.FailWhenMeasurementBelow}); o.Status != "failed" || !strings.HasPrefix(o.Message, "File size is 2 MiB (minimum: 3 MiB); ") {
 		t.Fatal(o)
 	}
 
@@ -499,7 +499,7 @@ func TestLogLinesCheckOfAFile(t *testing.T) {
 	if o := runs.run(context.Background()); o.Status != "ok" || o.Message != "MMWatchdog starts watching new lines in "+log.path+" from now on" {
 		t.Fatal(o)
 	}
-	if o := runs.run(context.Background()); o.Status != "ok" || o.Message != `none of 0 new lines in `+log.path+` contains "FATAL"` {
+	if o := runs.run(context.Background()); o.Status != "ok" || o.Message != "no new log lines in "+log.path {
 		t.Fatal(o)
 	}
 	log.add("INFO: started\nWARN: slow\r\n")
@@ -573,11 +573,11 @@ func TestLogLinesCheckOfAFile(t *testing.T) {
 	pattern := &scheduledRuns{check: checksandalerts.Check{Inputs: &checksandalerts.LogLines{LogFilePath: log.path, FailWhenANewLineMatchesRegex: `^(ERROR|FATAL): .* \d+$`}}}
 	pattern.run(context.Background())
 	log.add("ERROR: no number\nINFO: ERROR: code 7\nERROR: code 7\n")
-	if o := pattern.run(context.Background()); o.Status != "failed" || o.Message != "1 new line in "+log.path+` matches the regular expression ^(ERROR|FATAL): .* \d+$` || !reflect.DeepEqual(o.Details, []string{"ERROR: code 7"}) {
+	if o := pattern.run(context.Background()); o.Status != "failed" || o.Message != "1 new line in "+log.path+` matched the check pattern` || !reflect.DeepEqual(o.Details, []string{"ERROR: code 7"}) {
 		t.Fatal(o)
 	}
 	log.add("ERROR: code 8\nFATAL: code 9\n")
-	if o := pattern.run(context.Background()); o.Status != "failed" || o.Message != "2 new lines in "+log.path+` match the regular expression ^(ERROR|FATAL): .* \d+$` {
+	if o := pattern.run(context.Background()); o.Status != "failed" || o.Message != "2 new lines in "+log.path+` matched the check pattern` {
 		t.Fatal(o)
 	}
 	// Something else at the path makes the check unknown.
@@ -806,7 +806,7 @@ func TestFileCheckOfADirectory(t *testing.T) {
 	if o := observe(checksandalerts.File{ExpectedPermissionsMode: "0700"}, checksandalerts.Check{}); o.Status != "failed" || o.Message != path+" has permissions mode 0755, expected 0700" {
 		t.Fatal(o)
 	}
-	if o := observe(checksandalerts.File{}, checksandalerts.Check{FailWhenMeasurementAbove: map[string]float64{"file_age_hours": 2}}); o.Status != "failed" || o.Message != "file_age_hours is 3 (fails above 2); "+path+" exists" {
+	if o := observe(checksandalerts.File{}, checksandalerts.Check{FailWhenMeasurementAbove: map[string]float64{"file_age_hours": 2}}); o.Status != "failed" || o.Message != "File age is 3 hours (limit: 2 hours); "+path+" exists" {
 		t.Fatal(o)
 	}
 	if o := observe(checksandalerts.File{ExpectedSHA256Checksum: strings.Repeat("0", 64)}, checksandalerts.Check{}); o.Status != "failed" || o.Message != path+" is a directory, and expected_sha256_checksum checks the content of a regular file" {

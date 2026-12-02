@@ -143,12 +143,9 @@
      "steps": [
        {"guest": "mmwatchdog-dev", "run": "echo 256 > /var/lib/web-application/report-size-mebibytes && systemctl start --no-block report-generator.service"},
        {"wait_for_alerts": [
-          {"node": "mmwatchdog-dev", "check_group": "out_of_memory_kills", "check": "out_of_memory_kills", "type": "failed", "alert_severity": "warn"},
+          {"node": "mmwatchdog-dev", "check_group": "out_of_memory_kills", "check": "out_of_memory_kills", "type": "event_occurred", "alert_severity": "warn"},
           {"node": "mmwatchdog-dev", "check_group": "failed_systemd_units", "check": "machine_has_no_failed_systemd_unit", "finding": "report-generator.service", "type": "failed", "alert_severity": "warn"}],
         "within_seconds": 20},
-       {"wait_for_alerts": [
-          {"node": "mmwatchdog-dev", "check_group": "out_of_memory_kills", "check": "out_of_memory_kills", "type": "recovered", "alert_severity": "warn"}],
-        "within_seconds": 15},
        {"guest": "mmwatchdog-dev", "run": "echo 1 > /var/lib/web-application/report-size-mebibytes && systemctl reset-failed report-generator.service"},
        {"wait_for_alerts": [
           {"node": "mmwatchdog-dev", "check_group": "failed_systemd_units", "check": "machine_has_no_failed_systemd_unit", "finding": "report-generator.service", "type": "recovered", "alert_severity": "warn"}],
@@ -170,7 +167,7 @@
      "steps": [
        {"guest": "mmwatchdog-dev", "run": "systemd-run --unit=swap-held-by-an-idle-program -p MemoryMax=64M -p MemorySwapMax=1G python3 /var/tmp/mmwatchdog-monitoring-setup/step_commands/hold_memory.py --mebibytes 400"},
        {"guest": "mmwatchdog-dev", "wait_until_succeeds": "python3 step_commands/node_memory.py swap at-least 25", "within_seconds": 60},
-       {"guest": "mmwatchdog-dev", "wait_until_succeeds": "python3 step_commands/mmwatchdog_check_state.py node_swap/swap_is_not_in_use_while_memory_is_nearly_full --state ok --latest-run ok --message-or-output-matches 'swap_used_percent is (2[5-9]|[3-9][0-9])'", "within_seconds": 10},
+       {"guest": "mmwatchdog-dev", "wait_until_succeeds": "python3 step_commands/mmwatchdog_check_state.py node_swap/swap_is_not_in_use_while_memory_is_nearly_full --state ok --latest-run ok --message-or-output-matches 'Swap used is (2[5-9]|[3-9][0-9])'", "within_seconds": 10},
        {"guest": "mmwatchdog-dev", "run": "systemd-run --unit=memory-held-by-another-program python3 /var/tmp/mmwatchdog-monitoring-setup/step_commands/hold_memory.py --until-memory-used-percent 67"},
        {"wait_for_alerts": [
           {"node": "mmwatchdog-dev", "check_group": "node_swap", "check": "swap_is_not_in_use_while_memory_is_nearly_full", "type": "failed", "alert_severity": "warn"}],

@@ -344,7 +344,7 @@ def suite(cli, status, events, wait, mark, setup_step_done):
         title = node + ': mattermost/shell is ok again'
         wait(lambda: len(messages_with_title(title)) == 2)
         recovered = next(e for e in events() if e.get('check_group') == 'mattermost' and e['type'] == 'recovered')
-        assert sorted(messages_with_title(title)) == sorted([as_mattermost_gets_it('Resolved warning: ' + title, recovered['body'], MENTION), as_mattermost_gets_it('Resolved warning: ' + title)]), (messages_with_title(title), recovered)
+        assert sorted(messages_with_title(title)) == sorted([as_mattermost_gets_it('Resolved: ' + title, recovered['body'], MENTION), as_mattermost_gets_it('Resolved: ' + title)]), (messages_with_title(title), recovered)
         wait(lambda: mentions_of(mattermost, ON_CALL_PERSON) == 2)
         assert mentions_of(mattermost, OTHER_CHANNEL_MEMBER) == 0
         mark('the official extra module mattermost posts a check\'s failure and its recovery to a real Mattermost server: the destination with a mention gets the mention, the title with the alert\'s severity in front, and the body in a code block whose fences are longer than its three backticks, and a destination that takes only the title gets that line; Mattermost counts the mention, and the body\'s @channel, *bold*, three backticks, <b>, and &amp; stay text that mentions nobody')

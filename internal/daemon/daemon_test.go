@@ -1138,8 +1138,8 @@ func daemonWithARunThatDoesNotEnd(t *testing.T) (d *Daemon, kernel *runThatWaits
 	t.Cleanup(server.Close)
 	configDir, c = daemonConfig(t)
 	c.CheckGroups = map[string]checksandalerts.CheckGroup{
-		"waits": {Timing: checksandalerts.Timing{CheckEvery: "100ms", TimeLimitPerRun: "80ms", AlertAfterFailingFor: "0s", RecoveredAfterHealthyFor: "0s"}, Check: checksandalerts.Check{Inputs: &checksandalerts.HTTP{URL: server.URL, ExpectedHTTPStatusCodes: []int{200}}}},
-		"other": {Timing: checksandalerts.Timing{CheckEvery: "1s", TimeLimitPerRun: "1s", AlertAfterFailingFor: "0s", RecoveredAfterHealthyFor: "0s"}, Check: checksandalerts.Check{Inputs: &checksandalerts.HTTP{URL: server.URL, ExpectedHTTPStatusCodes: []int{200}}}},
+		"waits": {Timing: checksandalerts.Timing{CheckEvery: "100ms", TimeLimitPerRun: "80ms", AlertAfterFailingFor: "0s", AlertAfterCannotCheckFor: "0s", RecoveredAfterHealthyFor: "0s"}, Check: checksandalerts.Check{Inputs: &checksandalerts.HTTP{URL: server.URL, ExpectedHTTPStatusCodes: []int{200}}}},
+		"other": {Timing: checksandalerts.Timing{CheckEvery: "1s", TimeLimitPerRun: "1s", AlertAfterFailingFor: "0s", AlertAfterCannotCheckFor: "0s", RecoveredAfterHealthyFor: "0s"}, Check: checksandalerts.Check{Inputs: &checksandalerts.HTTP{URL: server.URL, ExpectedHTTPStatusCodes: []int{200}}}},
 	}
 	writeConfig(t, configDir, c)
 	d, e := NewDaemon(configDir)
@@ -1558,6 +1558,7 @@ func TestACheckWhoseRunsEndLateSendsItsCannotCheckAlert(t *testing.T) {
 	d.mu.Lock()
 	d.checks["waits/http"].def.Check.Inputs = runThatEndsLate(900 * time.Millisecond)
 	d.checks["waits/http"].def.Timing.AlertAfterFailingFor = "2s"
+	d.checks["waits/http"].def.Timing.AlertAfterCannotCheckFor = ""
 	d.mu.Unlock()
 	ctx, cancel := context.WithCancel(waitingForARunToEnd(context.Background(), 300*time.Millisecond))
 	defer func() { cancel(); d.workers.Wait() }()
@@ -2005,7 +2006,7 @@ func TestMissedScheduleOnlyInterruptsRelevantRecovery(t *testing.T) {
 				rc.scheduled = now.Add(-3 * time.Second)
 				d.snapshot.Checks[key].Last.At = now.Add(-2 * time.Second)
 				if gap == "capacity" {
-					rc.running = true
+					d.running = d.config.MaxConcurrentChecks
 				}
 				b := &incidents.RecoveryAttempts{Attempts: 3}
 				d.snapshot.RecoveryAttemptsByTarget["app.service"] = b

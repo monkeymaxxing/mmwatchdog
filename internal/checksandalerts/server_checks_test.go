@@ -169,11 +169,11 @@ func TestPostgreSQLCheck(t *testing.T) {
 	if got := ranAs(); !reflect.DeepEqual(got, []string{"postgres", "postgres"}) {
 		t.Fatal(got)
 	}
-	if o := observe(checksandalerts.PostgreSQL{}, checksandalerts.Check{FailWhenMeasurementAbove: map[string]float64{"connections_used_percent": 10}}); o.Status != "failed" || o.Message != "connections_used_percent is 12 (fails above 10); the PostgreSQL server answers; it is a primary" {
+	if o := observe(checksandalerts.PostgreSQL{}, checksandalerts.Check{FailWhenMeasurementAbove: map[string]float64{"connections_used_percent": 10}}); o.Status != "failed" || o.Message != "Connections used is 12% (limit: 10%); the PostgreSQL server answers; it is a primary" {
 		t.Fatal(o)
 	}
 	// An age of 2^30 has used half of the 2^31 transaction IDs.
-	if o := observe(checksandalerts.PostgreSQL{}, checksandalerts.Check{FailWhenMeasurementAbove: map[string]float64{"transaction_ids_used_before_wraparound_percent": 40}}); o.Status != "failed" || o.Message != "transaction_ids_used_before_wraparound_percent is 50 (fails above 40); the PostgreSQL server answers; it is a primary" {
+	if o := observe(checksandalerts.PostgreSQL{}, checksandalerts.Check{FailWhenMeasurementAbove: map[string]float64{"transaction_ids_used_before_wraparound_percent": 40}}); o.Status != "failed" || o.Message != "Transaction IDs used is 50% (limit: 40%); the PostgreSQL server answers; it is a primary" {
 		t.Fatal(o)
 	}
 	// An unreadable age is omitted without changing the check status.
@@ -187,14 +187,14 @@ func TestPostgreSQLCheck(t *testing.T) {
 	// One check with a limit on the lag fits the primary and its replicas:
 	// the primary is 0 seconds behind.
 	lag := checksandalerts.Check{FailWhenMeasurementAbove: map[string]float64{"replication_lag_seconds": 60}}
-	if o := observe(checksandalerts.PostgreSQL{}, lag); o.Status != "ok" || o.Message != "replication_lag_seconds is 0 (fails above 60); the PostgreSQL server answers; it is a primary" {
+	if o := observe(checksandalerts.PostgreSQL{}, lag); o.Status != "ok" || o.Message != "Replication lag is 0s (limit: 60s); the PostgreSQL server answers; it is a primary" {
 		t.Fatal(o)
 	}
 	// A replica that has applied everything and is connected is not
 	// behind, however old the primary's last change is.
 	says("t|3600.5|t|1|3|100|t|990|10|on|0|1073741824\n")
 	if o := observe(checksandalerts.PostgreSQL{}, lag); o.Status != "ok" || o.Measurements["replication_lag_seconds"] != (checksandalerts.Measurement{Value: 0, Unit: "seconds"}) ||
-		o.Message != "replication_lag_seconds is 0 (fails above 60); the PostgreSQL server answers; it is a replica, 0 seconds behind its primary" {
+		o.Message != "Replication lag is 0s (limit: 60s); the PostgreSQL server answers; it is a replica, 0 seconds behind its primary" {
 		t.Fatal(o)
 	}
 	// A replica that still has changes to apply.
@@ -317,14 +317,14 @@ func TestPostgreSQLCheckMeasuresCacheHitsAndTheArchiveWait(t *testing.T) {
 	says("f||f|0|1|100|f|1990|20|on|0|1073741824\n")
 	o := observe()
 	if o.Status != "ok" || o.Measurements["cache_hit_percent"] != (checksandalerts.Measurement{Value: 99, Unit: "percent"}) || o.Measurements["wal_archive_lag_seconds"] != (checksandalerts.Measurement{Value: 0, Unit: "seconds"}) ||
-		!strings.Contains(o.Message, "cache_hit_percent is 99 (fails below 99)") || !strings.HasSuffix(o.Message, "the PostgreSQL server answers; it is a primary") || o.SampleWindow <= 0 {
+		!strings.Contains(o.Message, "Cache hit rate is 99% (minimum: 99%)") || !strings.HasSuffix(o.Message, "the PostgreSQL server answers; it is a primary") || o.SampleWindow <= 0 {
 		t.Fatal(o)
 	}
 	// Half of the next 1,000 came from outside the buffers, and a segment
 	// has waited 412.5 seconds to be archived.
 	says("f||f|0|1|100|f|2490|520|on|412.5|1073741824\n")
 	if o := observe(); o.Status != "failed" || o.Measurements["cache_hit_percent"].Value != 50 || o.Measurements["wal_archive_lag_seconds"].Value != 412.5 ||
-		!strings.Contains(o.Message, "cache_hit_percent is 50 (fails below 99)") || !strings.Contains(o.Message, "wal_archive_lag_seconds is 412.5 (fails above 300)") {
+		!strings.Contains(o.Message, "Cache hit rate is 50% (minimum: 99%)") || !strings.Contains(o.Message, "WAL archive lag is 412.5s (limit: 300s)") {
 		t.Fatal(o)
 	}
 	// A primary with archive_mode off archives nothing: no segment waits,
@@ -348,7 +348,7 @@ func TestPostgreSQLCheckMeasuresCacheHitsAndTheArchiveWait(t *testing.T) {
 	// With archive_mode always, a replica archives too, and its own wait
 	// counts.
 	says("t|0|t|1|1|100|t|6490|520|always|412.5|1073741824\n")
-	if o := observe(); o.Status != "failed" || o.Measurements["wal_archive_lag_seconds"].Value != 412.5 || !strings.Contains(o.Message, "wal_archive_lag_seconds is 412.5 (fails above 300)") {
+	if o := observe(); o.Status != "failed" || o.Measurements["wal_archive_lag_seconds"].Value != 412.5 || !strings.Contains(o.Message, "WAL archive lag is 412.5s (limit: 300s)") {
 		t.Fatal(o)
 	}
 	// PostgreSQL lists the segments that wait only to its administrators
@@ -388,7 +388,7 @@ func TestPgBackRestCheck(t *testing.T) {
 	says(false, backup("20261027-085929F", "full", hoursAgo(27), false), backup("20261027-085929F_20261027-085941D", "diff", hoursAgo(3), false))
 	o := observe(daily)
 	if o.Status != "ok" || o.Measurements["latest_backup_age_hours"].Unit != "hours" || o.Measurements["latest_backup_age_hours"].Value < 2.99 || o.Measurements["latest_backup_age_hours"].Value > 3.01 ||
-		o.Message != "latest_backup_age_hours is 3 (fails above 26); the latest backup of stanza main finished 3 hours ago: 20261027-085929F_20261027-085941D, a diff backup" {
+		o.Message != "Latest backup age is 3 hours (limit: 26 hours); the latest backup of stanza main finished 3 hours ago: 20261027-085929F_20261027-085941D, a diff backup" {
 		t.Fatal(o)
 	}
 	if data, _ := os.ReadFile(asked); string(data) != "--stanza=main\n--output=json\ninfo\n" {
@@ -401,7 +401,7 @@ func TestPgBackRestCheck(t *testing.T) {
 	}
 	// A missed daily backup.
 	says(false, backup("20261026-020000F", "full", hoursAgo(30), false))
-	if o := observe(daily); o.Status != "failed" || !strings.HasPrefix(o.Message, "latest_backup_age_hours is 30 (fails above 26); ") {
+	if o := observe(daily); o.Status != "failed" || !strings.HasPrefix(o.Message, "Latest backup age is 30 hours (limit: 26 hours); ") {
 		t.Fatal(o)
 	}
 	// A newer backup that found damaged pages does not count, and the
@@ -498,7 +498,7 @@ func TestMySQLCheck(t *testing.T) {
 	// One check with a limit on the lag fits a source and its replicas: a
 	// server that is no replica is 0 seconds behind.
 	lag := checksandalerts.Check{FailWhenMeasurementAbove: map[string]float64{"replication_lag_seconds": 60}}
-	if o := observe(checksandalerts.MySQL{}, lag); o.Status != "ok" || o.Message != "replication_lag_seconds is 0 (fails above 60); the MySQL server answers; it is no replica" {
+	if o := observe(checksandalerts.MySQL{}, lag); o.Status != "ok" || o.Message != "Replication lag is 0s (limit: 60s); the MySQL server answers; it is no replica" {
 		t.Fatal(o)
 	}
 	says(replica("Yes", "Yes", "7"))
@@ -604,7 +604,7 @@ func TestMySQLCheck(t *testing.T) {
 			"\n   TIME_ENABLED: 2026-10-16 08:00:00\n         STATUS: " + status + "\n        COMMENT: Length of the TRX_RSEG_HISTORY list\n"
 	}
 	says(server + mariaDBHistory)
-	if o := observe(checksandalerts.MySQL{}, history); o.Status != "failed" || o.Message != "innodb_history_list_length is 1200000 (fails above 1000000); the MySQL server answers; it is no replica" || o.Measurements["innodb_history_list_length"] != (checksandalerts.Measurement{Value: 1200000, Unit: "transactions"}) {
+	if o := observe(checksandalerts.MySQL{}, history); o.Status != "failed" || o.Message != "InnoDB history list length is 1200000 (limit: 1000000); the MySQL server answers; it is no replica" || o.Measurements["innodb_history_list_length"] != (checksandalerts.Measurement{Value: 1200000, Unit: "transactions"}) {
 		t.Fatal(o)
 	}
 	// A MariaDB account without PROCESS reads the status variable. MariaDB's
@@ -620,7 +620,7 @@ func TestMySQLCheck(t *testing.T) {
 	os.Remove(answer + ".stderr")
 	os.WriteFile(exitCode, []byte("0"), 0644)
 	says(server + counter("300", "enabled"))
-	if o := observe(checksandalerts.MySQL{}, history); o.Status != "ok" || o.Message != "innodb_history_list_length is 300 (fails above 1000000); the MySQL server answers; it is no replica" || o.Measurements["innodb_history_list_length"] != (checksandalerts.Measurement{Value: 300, Unit: "transactions"}) {
+	if o := observe(checksandalerts.MySQL{}, history); o.Status != "ok" || o.Message != "InnoDB history list length is 300 (limit: 1000000); the MySQL server answers; it is no replica" || o.Measurements["innodb_history_list_length"] != (checksandalerts.Measurement{Value: 300, Unit: "transactions"}) {
 		t.Fatal(o)
 	}
 	// A counter that is turned off keeps its old number: no reading.
@@ -1237,7 +1237,7 @@ func TestSQLiteDatabaseCheck(t *testing.T) {
 	for range 5 {
 		writes(func() {
 			for range 60 {
-				if o := observe(checksandalerts.SQLiteDatabase{}, limits); o.Status != "ok" || !strings.HasPrefix(o.Message, "database_size_mib is ") {
+				if o := observe(checksandalerts.SQLiteDatabase{}, limits); o.Status != "ok" || !strings.HasPrefix(o.Message, "Database size is ") {
 					t.Fatal(o)
 				}
 			}
@@ -1281,7 +1281,7 @@ func TestSQLiteDatabaseCheck(t *testing.T) {
 	// The write-ahead log beside the database is measured, and a limit on
 	// it catches a log that is never emptied.
 	grown := observe(checksandalerts.SQLiteDatabase{}, checksandalerts.Check{FailWhenMeasurementAbove: map[string]float64{"write_ahead_log_size_mib": 0}})
-	if grown.Status != "failed" || grown.Measurements["write_ahead_log_size_mib"].Value <= 0 || !strings.HasPrefix(grown.Message, "write_ahead_log_size_mib is ") || !strings.HasSuffix(grown.Message, " (fails above 0); "+path+" answers a query") {
+	if grown.Status != "failed" || grown.Measurements["write_ahead_log_size_mib"].Value <= 0 || !strings.HasPrefix(grown.Message, "Write-ahead log size is ") || !strings.HasSuffix(grown.Message, " (limit: 0 MiB); "+path+" answers a query") {
 		t.Fatal(grown)
 	}
 	writer.Close()
@@ -2715,15 +2715,15 @@ func TestNodeTemperatureCheck(t *testing.T) {
 		return withinTimeLimit(t, 5*time.Second, check)
 	}
 	o := observe("coretemp", 85)
-	if o.Status != "ok" || o.Message != "highest_temperature_celsius is 61 (fails above 85); the hottest of 2 sensors of coretemp is Package id 0" || o.Measurements["highest_temperature_celsius"] != (checksandalerts.Measurement{Value: 61, Unit: "degrees Celsius"}) {
+	if o.Status != "ok" || o.Message != "Temperature is 61 °C (limit: 85 °C); the hottest of 2 sensors of coretemp is Package id 0" || o.Measurements["highest_temperature_celsius"] != (checksandalerts.Measurement{Value: 61, Unit: "degrees Celsius"}) {
 		t.Fatal(o)
 	}
-	if o := observe("coretemp", 60); o.Status != "failed" || !strings.HasPrefix(o.Message, "highest_temperature_celsius is 61 (fails above 60); ") {
+	if o := observe("coretemp", 60); o.Status != "failed" || !strings.HasPrefix(o.Message, "Temperature is 61 °C (limit: 60 °C); ") {
 		t.Fatal(o)
 	}
 	// Two drives have sensors of one name: the hotter one counts, and a
 	// sensor without a label has the name of its file.
-	if o := observe("nvme", 0); o.Status != "ok" || o.Message != "highest_temperature_celsius is 44.85; the hottest of 2 sensors of nvme is temp1" {
+	if o := observe("nvme", 0); o.Status != "ok" || o.Message != "Temperature is 44.85 °C; the hottest of 2 sensors of nvme is temp1" {
 		t.Fatal(o)
 	}
 	// A temperature below zero is a valid reading.

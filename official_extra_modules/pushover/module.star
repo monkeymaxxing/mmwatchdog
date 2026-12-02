@@ -132,18 +132,15 @@ def deliver_alert(alert, inputs, file_contents):
 
     # The title is the alert's title with its severity in front, such as
     # "SOS: app-1: myapp/http failed", and the message is the alert's body.
-    # MMWatchdog writes both. The body goes in Pushover's monospace font, which shows
-    # the output of a check as it is: Pushover reads no formatting in such a
-    # message. Pushover takes no message without text, so an alert without a
-    # body, such as one for a destination that takes only the title, sends
-    # its title as the message, and Pushover shows the name of the
+    # MMWatchdog writes both. Pushover takes no message without text, so an
+    # alert without a body, such as one for a destination that takes only the
+    # title, sends its title as the message, and Pushover shows the name of the
     # application above it.
     message = {"token": application_token, "user": user_or_group_key, "priority": priority}
     body = alert.get("body", "")
     if body != "":
         message["title"] = cut(alert["title_with_alert_severity"], MOST_CHARACTERS_OF_A_TITLE)
         message["message"] = cut(body, MOST_CHARACTERS_OF_A_MESSAGE)
-        message["monospace"] = 1
     else:
         message["message"] = cut(alert["title_with_alert_severity"], MOST_CHARACTERS_OF_A_MESSAGE)
     if priority == EMERGENCY_PRIORITY:

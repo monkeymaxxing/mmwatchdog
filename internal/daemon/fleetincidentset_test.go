@@ -463,7 +463,7 @@ func TestTheIncidentSetSurvivesAHubRestart(t *testing.T) {
 	queued := queuedFor(t, restarted, "on_call_pager")
 	key := incidentKeyFor(hub, "app/shell cannot check")
 	if got := typesOf(queued); !reflect.DeepEqual(got, []string{"cannot_check", "cannot_check", "can_check_again"}) || queued[0].FleetIncidentKey != key || queued[2].FleetIncidentKey != key ||
-		queued[2].Title != "MMWatchdog can check app/shell on every node again" || queued[2].Message != "MMWatchdog can check app/shell on every node again (could not be checked on app-2, app-3)" {
+		queued[2].Title != "Monitoring is checking app/shell on every node again" || queued[2].Message != "Monitoring is checking app/shell on every node again (could not be checked on app-2, app-3)" {
 		t.Fatalf("%+v", queued)
 	}
 }
@@ -532,7 +532,7 @@ func TestEachDestinationClosesWithTheSeveritiesItGot(t *testing.T) {
 	groupAt(t, hub, now.Add(4*time.Minute))
 	got := queuedFor(t, hub, "warnings")
 	if len(got) != 2 || got[1].ID != recoveredA.ID || got[1].AlertSeverity != "warn" || !reflect.DeepEqual(got[1].AlertSeveritiesSentForIncident, []string{"warn"}) ||
-		got[1].TitleWithAlertSeverity != "Resolved warning: app-a: app/shell is ok again" {
+		got[1].TitleWithAlertSeverity != "Resolved: app-a: app/shell is ok again" {
 		t.Fatalf("the first destination: %+v", got)
 	}
 	if got := typesOf(queuedFor(t, hub, "emergencies")); !reflect.DeepEqual(got, []string{"failed", checksandalerts.FailureIncidentEvents.Raised}) {

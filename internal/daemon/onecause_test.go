@@ -552,14 +552,15 @@ func TestAMissedRunOfTheCauseKeepsTheQuietTime(t *testing.T) {
 	}
 	at := o.start.Add(80 * time.Second)
 	o.d.mu.Lock()
-	// The database check last ran at 12:00, and that run has not finished.
+	// The database check last ran at 12:00, and all concurrent slots are busy.
 	o.d.snapshot.Checks[postgresCheck].Last.At = o.start
 	for key, rc := range o.d.checks {
 		rc.next = at.Add(time.Hour)
 		if key == postgresCheck {
-			rc.running, rc.next = true, at.Add(-time.Minute)
+			rc.next = at.Add(-time.Minute)
 		}
 	}
+	o.d.running = o.d.config.MaxConcurrentChecks
 	o.d.mu.Unlock()
 	o.d.schedule(testhelpers.TestContext(t), at)
 	o.d.workers.Wait()
@@ -1091,7 +1092,7 @@ func TestTheAlertOfTheCauseNamesTheQuietChecks(t *testing.T) {
 	if got := body(&st.FailureIncident, checksandalerts.FailureIncidentEvents.Raised, "raised"); got != "raised\nfailing since 12:00 UTC\n"+line+"\nexit code: 3" {
 		t.Fatalf("%q", got)
 	}
-	if got := body(&st.FailureIncident, "reminder", "still failing"); got != "still failing\n"+line+"\nexit code: 3" {
+	if got := body(&st.FailureIncident, "reminder", "still failing"); got != "still failing\n"+line {
 		t.Fatalf("%q", got)
 	}
 	if got := body(&st.FailureIncident, "recovered", "active"); got != "active" {
@@ -1151,14 +1152,14 @@ func TestAMissedRunOfAQuietCheckSendsNoAlert(t *testing.T) {
 		t.Helper()
 		at := o.start.Add(after)
 		o.d.mu.Lock()
-		// Only the health request is due, and its previous run has not
-		// finished.
+		// Only the health request is due, and all concurrent check slots are busy.
 		for key, rc := range o.d.checks {
 			rc.next = time.Now().Add(time.Hour)
 			if key == healthCheck {
-				rc.running, rc.next = true, at.Add(-time.Minute)
+				rc.next = at.Add(-time.Minute)
 			}
 		}
+		o.d.running = o.d.config.MaxConcurrentChecks
 		o.d.mu.Unlock()
 		o.d.schedule(testhelpers.TestContext(t), at)
 		o.d.workers.Wait()

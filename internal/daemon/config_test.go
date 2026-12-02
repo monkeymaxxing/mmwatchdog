@@ -1101,7 +1101,7 @@ func TestACheckStatesItsOwnWaitingTimes(t *testing.T) {
 	for key, want := range map[string]checksandalerts.Timing{
 		"myapp/myapp_service_is_running":      {CheckEvery: "30s", TimeLimitPerRun: "5s", AlertAfterFailingFor: "5m", RecoveredAfterHealthyFor: "1m"},
 		"myapp/myapp_memory_is_below_512_mib": {CheckEvery: "30s", TimeLimitPerRun: "5s", AlertAfterFailingFor: "10m", RecoveredAfterHealthyFor: "5m"},
-		"myapp/myapp_answers_health_request":  {CheckEvery: "30s", TimeLimitPerRun: "5s", AlertAfterFailingFor: "0s", RecoveredAfterHealthyFor: "1m"},
+		"myapp/myapp_answers_health_request":  {CheckEvery: "30s", TimeLimitPerRun: "5s", AlertAfterFailingFor: "0s", AlertAfterCannotCheckFor: "2m", RecoveredAfterHealthyFor: "1m"},
 		"database_port/tcp":                   {CheckEvery: "1m", TimeLimitPerRun: "5s", AlertAfterFailingFor: "2m", RecoveredAfterHealthyFor: "30s"},
 	} {
 		if defs[key].Timing != want {
@@ -1120,7 +1120,7 @@ func TestACheckStatesItsOwnWaitingTimes(t *testing.T) {
 	}
 	// The effective configuration shows each check's waiting times.
 	b, _ := json.Marshal(checks["myapp_answers_health_request"])
-	if !strings.Contains(string(b), `"alert_after_failing_for":"0s","recovered_after_healthy_for":"1m","alert_after_failing_for_stated_on":"check","recovered_after_healthy_for_stated_on":"check_group"`) {
+	if !strings.Contains(string(b), `"alert_after_failing_for":"0s","alert_after_cannot_check_for":"2m","recovered_after_healthy_for":"1m","alert_after_failing_for_stated_on":"check","recovered_after_healthy_for_stated_on":"check_group"`) {
 		t.Fatal(string(b))
 	}
 	for text, want := range map[string]string{

@@ -68,7 +68,7 @@ func (n *NodeDiskDevice) Run(ctx context.Context, r *CheckRun) Observation {
 		"write_mib_per_second":     {perSecond(1) * sectorBytes / (1024 * 1024), "MiB per second"},
 	}, nil)
 	o.SampleWindow = window
-	o.Message += fmt.Sprintf(" over %.3fs", seconds)
+	o.Message += " over " + formatSampleWindow(window)
 	return o
 }
 

@@ -85,6 +85,9 @@ type Event struct {
 	// mmwatchdog send-notice named: the alert goes to exactly those. The hub
 	// delivers a joined node's alert by them. See goesTo.
 	SendAlertsOnlyToDestinations *[]string `json:"send_alerts_only_to_destinations,omitempty"`
+	// AlertText carries the check's optional human-written wording so alert
+	// titles and bodies (including combined hub alerts and resolutions) use it.
+	AlertText *AlertText `json:"alert_text,omitempty"`
 	// NoAlertsOrRecoveryActionsForTheseChecksWhileThisCheckFails are, on an
 	// alert that says that a check fails, the checks that MMWatchdog keeps quiet
 	// while it does: those that name it in their
@@ -126,6 +129,18 @@ func AboutCheck(checkGroup, check, systemdUnit string) string {
 
 func (e Event) AboutCheck() string { return AboutCheck(e.CheckGroup, e.Check, e.Finding) }
 
+// DisplayCheck returns the human-friendly name of what is checked when
+// AlertText.WhatIsChecked is configured, or falls back to AboutCheck.
+func (e Event) DisplayCheck() string {
+	if e.AlertText != nil && e.AlertText.WhatIsChecked != "" {
+		if e.Finding == "" {
+			return e.AlertText.WhatIsChecked
+		}
+		return e.AlertText.WhatIsChecked + ": " + e.Finding
+	}
+	return e.AboutCheck()
+}
+
 // ExactFindingNodes are the nodes of one exact finding in a
 // finding_nodes_changed update: up to 20 named, and all counted.
 type ExactFindingNodes struct {
@@ -144,9 +159,9 @@ const ExactFindingChanged = "exact_finding_changed"
 // ExactFindingChangedMessage is the message of an ExactFindingChanged alert.
 func ExactFindingChangedMessage(before, now string) string {
 	if before == "" {
-		return "the exact finding is now: " + now
+		return "details are now: " + now
 	}
-	return "the exact finding changed to: " + now + "; it was: " + before
+	return "details changed to: " + now + " (previously: " + before + ")"
 }
 
 // HasExactFinding reports an alert about a finding that names its exact
@@ -171,9 +186,14 @@ var (
 
 // CannotCheckReminderStart is how the message of a reminder of a
 // cannot-check incident starts, a node's own and a hub's grouped one:
-// "MMWatchdog has not been able to run GROUP/CHECK ". MMWatchdog
+// "Monitoring has not been able to check <subject> ". MMWatchdog
 // recognizes such a reminder by these words (ReminderIsAboutCannotCheck).
 func CannotCheckReminderStart(about string) string {
+	return "Monitoring has not been able to check " + about + " "
+}
+
+// legacyCannotCheckReminderStart recognizes reminders sent by older nodes.
+func legacyCannotCheckReminderStart(about string) string {
 	return "MMWatchdog has not been able to run " + about + " "
 }
 
@@ -192,16 +212,26 @@ func ReminderMessage(kinds TrackEvents, about, opened, latest string) string {
 // MMWatchdog tells it by the words that it writes at the start of every
 // such reminder.
 func ReminderIsAboutCannotCheck(e Event) bool {
-	return e.Type == "reminder" && strings.HasPrefix(e.Message, CannotCheckReminderStart(e.AboutCheck()))
+	if e.Type != "reminder" {
+		return false
+	}
+	for _, subject := range []string{e.DisplayCheck(), e.AboutCheck()} {
+		if strings.HasPrefix(e.Message, CannotCheckReminderStart(subject)) || strings.HasPrefix(e.Message, legacyCannotCheckReminderStart(subject)) {
+			return true
+		}
+	}
+	return false
 }
 
 // Window is a maintenance window: when it ends, why, who started it, and
-// whether its start and end are kept in history without alert delivery.
+// whether its start and end or a node reboot during it are kept in history
+// without alert delivery.
 type Window struct {
 	Until                            time.Time `json:"until"`
 	Reason                           string    `json:"reason,omitempty"`
 	User                             string    `json:"user,omitempty"`
 	WithoutMaintenanceOnAndOffAlerts bool      `json:"without_maintenance_on_and_off_alerts"`
+	WithoutRebootAlert               bool      `json:"without_reboot_alert,omitempty"`
 }
 
 // Describe explains the window for status and alert messages.
@@ -215,6 +245,9 @@ func (w Window) Describe() string {
 	}
 	if w.WithoutMaintenanceOnAndOffAlerts {
 		s += "; maintenance start and end are not announced"
+	}
+	if w.WithoutRebootAlert {
+		s += "; reboot is not announced"
 	}
 	return s
 }

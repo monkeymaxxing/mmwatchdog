@@ -194,7 +194,7 @@ def suite(cli, state, events, wait, mark, alerts):
         local = to(failure, 'root@localhost')
         assert local['text'] == mailed['text'] and local['port'] == MAILPIT_SERVERS['unencrypted_without_login']['smtp_port'] and local['logged_in_as'] is None, local
         vm.console('rm /var/tmp/mmwatchdog-fixture/email-fail')
-        recovery = wait(lambda: len(m := by_subject('Resolved warning: ' + node + ': email_alert/shell is ok again')) == 3 and m)
+        recovery = wait(lambda: len(m := by_subject('Resolved: ' + node + ': email_alert/shell is ok again')) == 3 and m)
         recovered = next(e for e in events() if e.get('check_group') == 'email_alert' and e['type'] == 'recovered')
         mailed = to(recovery, 'oncall@example.com', 'ops@example.com')
         assert recovered['incident_id'] == event['incident_id'] and mailed['message_id'] == '<' + recovered['id'] + '@node.example.com>', (mailed, recovered)

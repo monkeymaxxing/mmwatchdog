@@ -351,12 +351,12 @@ WantedBy=multi-user.target
         modules = {"queue_starlark": "queued_jobs", "queue_go": "queued_jobs_in_go"}
         for name, module in modules.items():
             healthy = json.loads(cli("check-now " + name + " --json", 0).stdout)[module]
-            assert healthy["message"] == "queued_jobs is 0 (fails above 500); the module reported: 0 queued jobs", healthy
+            assert healthy["message"] == "Queued jobs is 0 (limit: 500); the module reported: 0 queued jobs", healthy
         vm.write("/var/tmp/mmwatchdog-fixture/pending", "780\n")
         for name, module in modules.items():
             above = json.loads(cli("check-now " + name + " --json", 1).stdout)[module]
             assert above["status"] == "failed" and above["measurements"]["queued_jobs"] == {"value": 780, "unit": "count"}, above
-            assert above["message"] == "queued_jobs is 780 (fails above 500); the module reported: 780 queued jobs", above
+            assert above["message"] == "Queued jobs is 780 (limit: 500); the module reported: 780 queued jobs", above
         vm.write("/var/tmp/mmwatchdog-fixture/pending", "0\n")
         mark(
             "a module of the project's own that is a Starlark script and one that is an independently built Go executable report a measurement; MMWatchdog takes its unit from the module's description and applies the check's limit to it for healthy and failed observations"
@@ -402,7 +402,7 @@ WantedBy=multi-user.target
         assert "title_was_shortened" not in announced_failure, announced_failure
         body = announced_failure["body"].split("\n")
         assert body[0] == announced_failure["message"] and body[1].startswith("failing since ") and body[1].endswith(" UTC"), body
-        assert "exit code: 1" in body, body
+        assert announced_failure["message"] == "command exited 1" and announced_failure["evidence"]["observation"]["exit_code"] == 1, announced_failure
         assert announced_failure["evidence"]["failing_since"].startswith("20"), announced_failure
         mark("a failure alert reaches the webhook with a title that names the node and the check, and a body with the message, the start of the failing time, and the exit code")
         before = len(
@@ -873,10 +873,10 @@ WantedBy=multi-user.target
         wait(lambda: any(r["accepted"] and r["event"].get("check_group") == "pipeline" and r["event"]["type"] == "closed_without_recovery" and r["event"].get("incident_id") == old for r in reports()))
         mark("changed check retires its old incident locally and through the webhook without claiming recovery")
         disk = state("disk/node_filesystem")["last_observation"]
-        assert disk["status"] == "ok" and disk["message"].startswith("space_used_percent is ") and disk["message"].endswith(" (fails above 99)"), disk
+        assert disk["status"] == "ok" and disk["message"].startswith("Disk space used is ") and disk["message"].endswith(" (limit: 99%)"), disk
         assert set(disk["measurements"]) == {"space_used_percent", "space_free_gib", "inodes_used_percent"}, disk
         memory = state("memory/node_resource")["last_observation"]
-        assert memory["status"] == "ok" and memory["message"].startswith("memory_used_percent is ") and memory["message"].endswith(" (fails above 99)"), memory
+        assert memory["status"] == "ok" and memory["message"].startswith("Memory used is ") and memory["message"].endswith(" (limit: 99%)"), memory
         assert state("tcp/tcp")["last_observation"]["status"] == "ok"
         # MMX process has exited; all observations and recoveries above were standalone.
         mark("Linux host and TCP checks run with MMX absent at runtime")

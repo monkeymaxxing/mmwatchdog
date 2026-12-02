@@ -957,6 +957,9 @@ func (c *Config) validate() error {
 					return fail(setting.name, "does not apply to a heartbeat check")
 				}
 			}
+			if c.authored(path + ".alert_after_cannot_check_for") {
+				return fail("alert_after_cannot_check_for", "does not apply to a heartbeat check")
+			}
 			for _, field := range append([]string{quietWhileChecksFailSetting, "only_record_readings"}, checksandalerts.LimitSettings...) {
 				if c.authored(path + "." + field) {
 					return fail(field, "does not apply to a heartbeat check")
@@ -985,7 +988,7 @@ func (c *Config) validate() error {
 		// named checks has them on each check.
 		direct := ch.Check.Inputs != nil
 		if !direct && ch.Heartbeat == nil {
-			for _, field := range append([]string{"only_record_readings", "alert_severity", "raise_to_sos_after_failing_for", "send_alerts_only_to_destinations", quietWhileChecksFailSetting}, checksandalerts.LimitSettings...) {
+			for _, field := range append([]string{"only_record_readings", "alert_severity", "raise_to_sos_after_failing_for", "send_alerts_only_to_destinations", "alert_text", quietWhileChecksFailSetting}, checksandalerts.LimitSettings...) {
 				if c.authored(path + "." + field) {
 					return fail(field, "set "+field+" on each check under checks, not on the check group")
 				}
@@ -1012,6 +1015,9 @@ func (c *Config) validate() error {
 				return fail("heartbeat", "must be its own check group")
 			}
 			if e := c.validateSeverity(path, ch.Check); e != nil {
+				return e
+			}
+			if e := c.validateAlertText(path, ch.Check); e != nil {
 				return e
 			}
 			if e := c.validateNamedDestinations(path, ch.Check); e != nil {
@@ -1056,6 +1062,9 @@ func (c *Config) validate() error {
 			if e := c.validateSeverity(base, co.Check); e != nil {
 				return e
 			}
+			if e := c.validateAlertText(base, co.Check); e != nil {
+				return e
+			}
 			if e := c.validateNamedDestinations(base, co.Check); e != nil {
 				return e
 			}
@@ -1072,6 +1081,7 @@ func (c *Config) validate() error {
 				co.RecoveredAfterHealthyForStatedOn = "check"
 			}
 			co.AlertAfterFailingFor, co.RecoveredAfterHealthyFor = co.WaitingTimes(ch.Timing)
+			co.AlertAfterCannotCheckFor, co.AlertAfterCannotCheckForStatedOn = co.CannotCheckWaitingTime(ch.Timing)
 			if co.OpensIncidentAtFirstEvent() {
 				co.AlertAfterFailingForStatedOn = ""
 			}
@@ -1259,8 +1269,8 @@ func (c *Config) AlertTitlesThatWillBeShortened(node string) []checksandalerts.A
 		def := defs[key]
 		var longest []checksandalerts.TitlePart
 		most := 0
-		for _, kind := range []string{"failed", "recovered", "cannot_check", "can_check_again", checksandalerts.FailureIncidentEvents.Raised, checksandalerts.CannotCheckIncidentEvents.Raised, "closed_without_recovery", "reminder"} {
-			parts := checksandalerts.AlertTitleParts(checksandalerts.Event{Node: node, CheckGroup: def.CheckGroup, Check: def.Name, Type: kind, AlertSeverity: "sos"}, "")
+		for _, kind := range []string{"failed", "event_occurred", "recovered", "cannot_check", "can_check_again", checksandalerts.FailureIncidentEvents.Raised, checksandalerts.CannotCheckIncidentEvents.Raised, "closed_without_recovery", "reminder"} {
+			parts := checksandalerts.AlertTitleParts(checksandalerts.Event{Node: node, CheckGroup: def.CheckGroup, Check: def.Name, Type: kind, AlertSeverity: "sos", AlertText: def.AlertText}, "")
 			n := 0
 			for _, part := range parts {
 				n += utf8.RuneCountInString(part.Text)
@@ -1558,29 +1568,43 @@ func Fingerprint(v any) string {
 	return hex.EncodeToString(sum[:])
 }
 
+func (c *Config) validateAlertText(path string, check checksandalerts.Check) error {
+	if check.AlertText == nil {
+		if c.authored(path + ".alert_text") {
+			return c.ErrorAt(path+".alert_text", "must set at least one of what_is_checked, title_when_failing, title_when_ok_again, or explanation")
+		}
+		return nil
+	}
+	if field, msg := check.AlertText.Problem(); msg != "" {
+		if field != "" {
+			return c.ErrorAt(path+".alert_text."+field, msg)
+		}
+		return c.ErrorAt(path+".alert_text", msg)
+	}
+	return nil
+}
+
 func CheckDefinitions(c *Config) map[string]Definition {
 	defs := map[string]Definition{}
 	for name, ch := range c.CheckGroups {
 		if ch.Heartbeat != nil {
 			// No timing: a missed deadline fails and a receipt recovers at once.
-			defs[name+"/heartbeat"] = Definition{CheckGroup: name, Name: "heartbeat", Heartbeat: ch.Heartbeat, Severity: ch.Check.AlertSeveritySettings, SendAlertsOnlyToDestinations: ch.Check.SendAlertsOnlyToDestinations}
+			defs[name+"/heartbeat"] = Definition{CheckGroup: name, Name: "heartbeat", Heartbeat: ch.Heartbeat, Severity: ch.Check.AlertSeveritySettings, AlertText: ch.Check.AlertText.Clone(), SendAlertsOnlyToDestinations: ch.Check.SendAlertsOnlyToDestinations}
 		}
 		for n, co := range ch.Checks {
-			// The alert severity settings are not part of the identity.
-			severity, check := co.AlertSeveritySettings, co.Check
-			check.AlertSeveritySettings, check.SendAlertsOnlyToDestinations, check.NoAlertsOrRecoveryActionsWhileTheseChecksFail = checksandalerts.AlertSeveritySettings{}, nil, nil
+			// The alert severity settings and alert_text are not part of the identity.
+			severity, alertText, check := co.AlertSeveritySettings, co.AlertText.Clone(), co.Check
+			check.AlertSeveritySettings, check.AlertText, check.SendAlertsOnlyToDestinations, check.NoAlertsOrRecoveryActionsWhileTheseChecksFail = checksandalerts.AlertSeveritySettings{}, nil, nil, nil
 			// The check's own waiting times, or those of its check group.
 			timing := ch.Timing
 			timing.AlertAfterFailingFor, timing.RecoveredAfterHealthyFor = co.WaitingTimes(ch.Timing)
-			if co.OpensIncidentAtFirstEvent() {
-				timing.AlertAfterCannotCheckFor = ch.Timing.AlertAfterFailingFor
-			}
+			timing.AlertAfterCannotCheckFor, _ = co.CannotCheckWaitingTime(ch.Timing)
 			// A module can leave the written form of an input out of the
 			// identity, such as the order of a list.
 			if module, ok := check.Inputs.(checksandalerts.NormalizedForIdentity); ok {
 				check.Inputs = module.Identity()
 			}
-			defs[name+"/"+n] = Definition{CheckGroup: name, Name: n, Check: check, Timing: timing, Severity: severity, SendAlertsOnlyToDestinations: co.SendAlertsOnlyToDestinations, QuietWhileTheseChecksFail: co.NoAlertsOrRecoveryActionsWhileTheseChecksFail}
+			defs[name+"/"+n] = Definition{CheckGroup: name, Name: n, Check: check, Timing: timing, Severity: severity, AlertText: alertText, SendAlertsOnlyToDestinations: co.SendAlertsOnlyToDestinations, QuietWhileTheseChecksFail: co.NoAlertsOrRecoveryActionsWhileTheseChecksFail}
 		}
 	}
 	// Each check that others name as their cause learns who they are, in
@@ -1610,6 +1634,9 @@ type Definition struct {
 	// instead.
 	Severity            checksandalerts.AlertSeveritySettings `json:"-" yaml:"-"`
 	SeverityFromReports bool                                  `json:"-" yaml:"-"`
+	// AlertText is the check's optional human-written wording, kept out of its
+	// identity so wording edits never retire open incidents.
+	AlertText *checksandalerts.AlertText `json:"-" yaml:"-"`
 	// SendAlertsOnlyToDestinations are the destinations the check names,
 	// kept out of its identity like the severity.
 	SendAlertsOnlyToDestinations *[]string `json:"-" yaml:"-"`

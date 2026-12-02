@@ -423,7 +423,8 @@ check_groups:
 | `check_every` | duration, at least `100ms` | Required | How often each check of the check group runs |
 | `time_limit_per_run` | duration, above `0s`, at most `check_every` | Required | How long one run of a check may take. A run that reaches the limit is ended |
 | `alert_after_failing_for` | duration, `0s` or more | Required, except on a direct [event check](#event-checks) | How long a check must be failing before its incident opens and its alert goes out |
-| `recovered_after_healthy_for` | duration, `0s` or more | Required | How long a check must be healthy before its failure is over and an open incident resolves |
+| `alert_after_cannot_check_for` | duration, `0s` or more | Optional (defaults to `alert_after_failing_for` when positive, or `2m` when `alert_after_failing_for` is `0s` or omitted on an event check) | How long a check must stay `unknown` before MMWatchdog sends a cannot-check alert |
+| `recovered_after_healthy_for` | duration, `0s` or more | Required | How long a check must be healthy before its failure is over and an open incident resolves (for an event check, the burst-suppression cooldown before a new match alerts again) |
 | `checks` | mapping of check names to checks | One of `checks`, a direct check, or `heartbeat` | The named checks. See [Settings of a check](#settings-of-a-check) |
 | `restart_systemd_unit` | mapping | None | Restarts a systemd unit when a check fails. See [restart_systemd_unit](#restart_systemd_unit) |
 | `recovery_command` | mapping | None | Runs a command when a check fails. See [recovery_command](#recovery_command) |
@@ -452,12 +453,13 @@ check_groups:
 | --- | --- | --- | --- |
 | The module | the module's name as the key, its inputs below | Required: exactly one module | What the check tests, such as `http` or `tcp`. The [module pages](modules/README.md) list each module's inputs |
 | `alert_severity` | alert severity | Required on a check that can alert | The severity of the check's alerts. A check that MMWatchdog cannot run alerts with the same severity |
+| `alert_text` | mapping (`what_is_checked`, `title_when_failing`, `title_when_ok_again`, `explanation`) | None | Optional plain-English wording for the check's alerts and `fleet --json` status. Changing `alert_text` keeps open incidents intact |
 | `raise_to_sos_after_failing_for` | duration, at least `1s` | None | Raises the check's open alert to `sos` once the check has been failing for the duration |
 | `only_record_readings` | boolean | `false` | Records the check's measurements and never alerts. See [Checks that measure](#checks-that-measure) |
 | `fail_when_measurement_above`, `fail_when_measurement_below` | mapping of measurement names to numbers | None | Limits on the check's measurements. See [Checks that measure](#checks-that-measure) |
 | `send_alerts_only_to_destinations` | list of destination names | None: the alerts go by severity | Sends every alert of the check to these destinations only, whatever their `alert_severities` say. `[]` sends no alert |
 | `no_alerts_or_recovery_actions_while_these_checks_fail` | list of `CHECK_GROUP/CHECK` | None | Keeps this check quiet while one of the named checks, its causes, fails. [Stop alerts that follow another failure](../how-to/stop-alerts-that-follow-another-failure.md) |
-| `alert_after_failing_for`, `recovered_after_healthy_for` | duration, `0s` or more | The check group's values | The check's own waiting times. Only on a named check under `checks` |
+| `alert_after_failing_for`, `alert_after_cannot_check_for`, `recovered_after_healthy_for` | duration, `0s` or more | The check group's values | The check's own waiting times. Only on a named check under `checks` |
 | `secret_readable_by_group`, `dangerously_let_every_account_read_secret` | boolean | `false` | See [Secret files](#secret-files) |
 
 - **The module is a key of the check.** A check names exactly one module:
@@ -475,8 +477,10 @@ check_groups:
   and checks that name each other in a circle are refused: while every
   check of the circle fails, MMWatchdog would send no alert at all.
 - **`mmwatchdog config --json` shows each named check's waiting times** and
-  where each one is stated: `alert_after_failing_for_stated_on` and
-  `recovered_after_healthy_for_stated_on` are `check` or `check_group`.
+  where each one is stated: `alert_after_failing_for_stated_on`,
+  `alert_after_cannot_check_for_stated_on`, and
+  `recovered_after_healthy_for_stated_on` are `check` or `check_group` (or
+  empty when `alert_after_cannot_check_for` uses its default).
 
 ### A direct check
 
@@ -511,14 +515,14 @@ Two kinds of check alert at the first new event, so they have no use for
   `fail_when_a_new_line_contains` or `fail_when_a_new_line_matches_regex`.
 
 A direct event check's check group takes no `alert_after_failing_for`. A
-named event check under `checks` uses the check group's value only for its
-cannot-check alert, so a short moment in which the check cannot read its
-events sends nothing, and `alert_after_failing_for` on the check itself is
-a validation error. An
-event check takes `recovered_after_healthy_for`, which counts from the
-first run that finds no new event. A `log_lines` check with
-`fail_when_no_new_line_for` is not an event check and uses all four
-timings.
+named event check under `checks` refuses `alert_after_failing_for` on the check
+itself. Its cannot-check alert waits `alert_after_cannot_check_for` when stated
+on the check or check group, or `2m` by default. An event check emits a one-shot `event_occurred`
+alert on the first matching run, suppresses duplicate alerts during
+`recovered_after_healthy_for` (counted from the first run that finds no new
+event), and resets quietly when the cooldown ends without sending a recovery
+alert. A `log_lines` check with `fail_when_no_new_line_for` is not an event
+check and uses all four timings.
 
 ### Checks that measure
 

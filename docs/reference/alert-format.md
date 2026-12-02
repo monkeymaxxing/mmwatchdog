@@ -89,8 +89,8 @@ second time with a label in front, as the event's
 
 | `alert_severity` | Label | Label of an alert that resolves an incident | Label of an alert that closes an incident without recovery |
 | --- | --- | --- | --- |
-| `info` | `Info` | `Resolved info` | `Closed info` |
-| `warn` | `Warning` | `Resolved warning` | `Closed warning` |
+| `info` | `Info` | `Cleared` | `Closed info` |
+| `warn` | `Warning` | `Resolved` | `Closed warning` |
 | `sos` | `SOS` | `Resolved SOS` | `Closed SOS` |
 
 - An **incident** is a problem that has lasted `alert_after_failing_for`.
@@ -566,7 +566,8 @@ These types go to destinations:
 | Type | Sent when |
 | --- | --- |
 | `failed`, `recovered` | A failure incident opens, or resolves |
-| `cannot_check`, `can_check_again` | MMWatchdog cannot run a check for `alert_after_failing_for`, or can run the check again |
+| `event_occurred` | A one-shot event check (`log_lines` new-line match or `out_of_memory_kills`) detects a new event. Repeated matches during `recovered_after_healthy_for` are suppressed, and the cooldown ends quietly with no recovery alert |
+| `cannot_check`, `can_check_again` | MMWatchdog cannot run a check for `alert_after_cannot_check_for` (or its default), or can run the check again |
 | `failure_alert_severity_raised`, `cannot_check_alert_severity_raised` | An open incident is raised to a higher severity |
 | `reminder` | An incident is still open after the destination's `remind_every` |
 | `closed_without_recovery` | A configuration change, or a node that the hub forgets, closes an incident without a recovery. On the hub, also an incident whose finding is [set aside](configuration-files.md#the-set-aside-findings-file): `Set aside after investigation: <reason>` |

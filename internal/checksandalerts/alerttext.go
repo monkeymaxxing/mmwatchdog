@@ -29,6 +29,35 @@ type TitlePart struct {
 	name bool
 }
 
+// NameTitlePart creates a TitlePart that FitTitle may shorten first if the
+// whole title exceeds AlertTitleLimit.
+func NameTitlePart(text string) TitlePart { return TitlePart{Text: text, name: true} }
+
+// WordsTitlePart creates a fixed TitlePart that FitTitle preserves while
+// shortening names.
+func WordsTitlePart(text string) TitlePart { return TitlePart{Text: text} }
+
+// SubjectTitleParts returns the TitleParts naming what a check alert is about:
+// AlertText.WhatIsChecked when configured, or CHECK_GROUP/CHECK, plus ": FINDING"
+// when the event is about a finding.
+func SubjectTitleParts(e Event) []TitlePart {
+	if e.AlertText != nil && e.AlertText.WhatIsChecked != "" {
+		parts := []TitlePart{NameTitlePart(e.AlertText.WhatIsChecked)}
+		if e.Finding != "" {
+			parts = append(parts, WordsTitlePart(": "), NameTitlePart(e.Finding))
+		}
+		return parts
+	}
+	parts := []TitlePart{NameTitlePart(e.CheckGroup)}
+	if e.Check != "" {
+		parts = append(parts, WordsTitlePart("/"), NameTitlePart(e.Check))
+	}
+	if e.Finding != "" {
+		parts = append(parts, WordsTitlePart(": "), NameTitlePart(e.Finding))
+	}
+	return parts
+}
+
 // WriteAlertTexts gives an alert its title and its body. members are the
 // alerts the message stands for: itself, or for a hub's grouped message the
 // alert of each node. hub is the hub's own name on the hub, and "" elsewhere.
@@ -45,7 +74,7 @@ func (e *Event) WriteAlertTexts(members []Event, hub string) {
 // whether its problem is fixed.
 var (
 	alertSeverityLabels         = map[string]string{"info": "Info", "warn": "Warning", "sos": "SOS"}
-	resolvedAlertSeverityLabels = map[string]string{"info": "Resolved info", "warn": "Resolved warning", "sos": "Resolved SOS"}
+	resolvedAlertSeverityLabels = map[string]string{"info": "Cleared", "warn": "Resolved", "sos": "Resolved SOS"}
 	closedAlertSeverityLabels   = map[string]string{"info": "Closed info", "warn": "Closed warning", "sos": "Closed SOS"}
 )
 
@@ -94,7 +123,7 @@ func (e *Event) WriteTitleWithAlertSeverity() {
 // front, and the fields that identify the alert, with no body, message, or
 // evidence, and without the checks that the alert's check keeps quiet.
 func (e Event) OnlyTheTitle() Event {
-	e.Body, e.Message, e.Evidence = "", "", nil
+	e.Body, e.Message, e.Evidence, e.AlertText = "", "", nil, nil
 	e.NoAlertsOrRecoveryActionsForTheseChecksWhileThisCheckFails, e.NumberOfChecksWithNoAlertsOrRecoveryActionsWhileThisCheckFails = nil, 0
 	return e
 }
@@ -193,27 +222,53 @@ func AlertTitleParts(e Event, hub string) []TitlePart {
 	case outageAlerter && e.Type == "closed_without_recovery":
 		return []TitlePart{who(e.Node), words(plural(" no longer watches", " no longer watch") + " the MMWatchdog fleet hub; " + plural("its alert", "their alerts") + " about the hub " + plural("is", "are") + " closed")}
 	}
-	// An alert about a check: "NODE: BEFORE GROUP/CHECK AFTER", or for
-	// several nodes "BEFORE GROUP/CHECK AFTER on N nodes". An alert about
-	// one failed unit of an every_systemd_unit check names the unit
-	// after the check: "NODE: GROUP/CHECK: UNIT AFTER". An incident that
-	// closed without recovery ends with ", maybe not fixed".
+	// An alert about a check: uses authored alert_text titles when provided,
+	// or falls back to "NODE: BEFORE SUBJECT AFTER", or for several nodes
+	// "BEFORE SUBJECT AFTER on N nodes".
+	if e.AlertText != nil {
+		var customTitle, suffix string
+		switch {
+		case (e.Type == "failed" || e.Type == "event_occurred") && e.AlertText.TitleWhenFailing != "":
+			customTitle = e.AlertText.TitleWhenFailing
+		case e.Type == ExactFindingChanged && e.AlertText.TitleWhenFailing != "":
+			customTitle, suffix = e.AlertText.TitleWhenFailing, ", changed"
+		case still && e.AlertText.TitleWhenFailing != "":
+			customTitle, suffix = e.AlertText.TitleWhenFailing, ", still failing"
+		case e.Type == "recovered" && e.AlertText.TitleWhenOKAgain != "":
+			customTitle = e.AlertText.TitleWhenOKAgain
+		}
+		if customTitle != "" {
+			parts := []TitlePart{}
+			if !several {
+				parts = append(parts, name(e.Node), words(": "))
+			}
+			parts = append(parts, name(customTitle))
+			if e.Finding != "" {
+				parts = append(parts, words(": "), name(e.Finding))
+			}
+			parts = append(parts, words(suffix))
+			if several {
+				parts = append(parts, words(" on "+nodes))
+			}
+			return append(parts, words(raised))
+		}
+	}
 	before, after, closed := "", "", ""
 	switch {
-	case e.Type == "failed":
+	case e.Type == "failed" || e.Type == "event_occurred":
 		after = " failed"
 	case e.Type == ExactFindingChanged:
 		after = " still failing, changed"
 	case still:
 		after = " still failing"
 	case e.Type == "cannot_check":
-		before = "MMWatchdog cannot check "
+		before = "Monitoring could not check "
 	case e.Type == CannotCheckIncidentEvents.Raised || e.Type == "reminder":
-		before = "MMWatchdog still cannot check "
+		before = "Monitoring still cannot check "
 	case e.Type == "recovered":
 		after = " is ok again"
 	case e.Type == "can_check_again":
-		before, after = "MMWatchdog can check ", " again"
+		before, after = "Monitoring is checking ", " again"
 	case e.Type == "closed_without_recovery":
 		after, closed = plural(" incident", " incidents")+" closed", ", maybe not fixed"
 	}
@@ -221,13 +276,8 @@ func AlertTitleParts(e Event, hub string) []TitlePart {
 	if !several {
 		parts = append(parts, name(e.Node), words(": "))
 	}
-	parts = append(parts, words(before), name(e.CheckGroup))
-	if e.Check != "" {
-		parts = append(parts, words("/"), name(e.Check))
-	}
-	if e.Finding != "" {
-		parts = append(parts, words(": "), name(e.Finding))
-	}
+	parts = append(parts, words(before))
+	parts = append(parts, SubjectTitleParts(e)...)
 	parts = append(parts, words(after))
 	if several {
 		parts = append(parts, words(" on "+nodes))
@@ -256,13 +306,8 @@ func FleetIncidentClosingTitle(readable string, about Event, nodes []string, mor
 	words := func(text string) TitlePart { return TitlePart{Text: text} }
 	name := func(text string) TitlePart { return TitlePart{Text: text, name: true} }
 	subject := func(before, after string) []TitlePart {
-		parts := []TitlePart{words(before), name(about.CheckGroup)}
-		if about.Check != "" {
-			parts = append(parts, words("/"), name(about.Check))
-		}
-		if about.Finding != "" {
-			parts = append(parts, words(": "), name(about.Finding))
-		}
+		parts := []TitlePart{words(before)}
+		parts = append(parts, SubjectTitleParts(about)...)
 		return append(parts, words(after))
 	}
 	closed := change == "closed_without_recovery"
@@ -273,7 +318,7 @@ func FleetIncidentClosingTitle(readable string, about Event, nodes []string, mor
 	case outageAlerter:
 		return []TitlePart{words("Reports from "), name(names), words(" reach the MMWatchdog fleet hub again")}, ""
 	case len(nodes) == 1 && more == 0:
-		one := Event{Node: nodes[0], CheckGroup: about.CheckGroup, Check: about.Check, Finding: about.Finding, Type: FailureIncidentEvents.Recovered}
+		one := Event{Node: nodes[0], CheckGroup: about.CheckGroup, Check: about.Check, Finding: about.Finding, AlertText: about.AlertText, Type: FailureIncidentEvents.Recovered}
 		switch {
 		case closed:
 			one.Type = "closed_without_recovery"
@@ -294,7 +339,13 @@ func FleetIncidentClosingTitle(readable string, about Event, nodes []string, mor
 	case closed:
 		return subject("", " incidents closed on every node, maybe not fixed"), "was open on " + names
 	case ReadableKeyIsAboutCannotCheck(readable):
-		return subject("MMWatchdog can check ", " on every node again"), "could not be checked on " + names
+		return subject("Monitoring is checking ", " on every node again"), "could not be checked on " + names
+	case about.AlertText != nil && about.AlertText.TitleWhenOKAgain != "":
+		parts := []TitlePart{name(about.AlertText.TitleWhenOKAgain)}
+		if about.Finding != "" {
+			parts = append(parts, words(": "), name(about.Finding))
+		}
+		return append(parts, words(" on every node")), "was failing on " + names
 	}
 	return subject("", " is ok on every node again"), "was failing on " + names
 }
@@ -385,9 +436,27 @@ func AlertBody(e Event, members []Event, hub string) string {
 	if e.Type == "notice" {
 		return e.Body
 	}
-	lines := []string{e.Message}
-	if !Opens(e.Type) && e.Type != "reminder" {
-		return e.Message
+	lines := []string{}
+	if e.Type == "cannot_check" || e.Type == CannotCheckIncidentEvents.Raised {
+		lines = append(lines, "This is a monitoring error, not a confirmed problem with the service itself.")
+		if len(members) <= 1 && e.Message != "" {
+			lines = append(lines, "Reason: "+e.Message)
+		} else if e.Message != "" {
+			lines = append(lines, e.Message)
+		}
+	} else {
+		lines = append(lines, e.Message)
+	}
+	if e.Type == "can_check_again" && len(members) > 1 {
+		for _, m := range members {
+			if m.Message != "" {
+				lines = append(lines, AlertNode(m, hub)+": "+m.Message)
+			}
+		}
+		return strings.Join(NonEmpty(lines), "\n")
+	}
+	if !Opens(e.Type) && e.Type != "reminder" && e.Type != "event_occurred" {
+		return strings.Join(NonEmpty(lines), "\n")
 	}
 	first := e
 	if len(members) > 0 {
@@ -397,11 +466,15 @@ func AlertBody(e Event, members []Event, hub string) string {
 	if len(members) > 1 {
 		detail = append(detail, first.Message)
 	}
-	// A reminder's message already says since when.
-	if evidence := first.Evidence; evidence != nil && e.Type != "reminder" {
+	// Include optional check explanation on failure/event alerts (not monitoring errors).
+	if !aboutCannotCheck(e) && e.Type != "reminder" && first.AlertText != nil && first.AlertText.Explanation != "" {
+		detail = append(detail, first.AlertText.Explanation)
+	}
+	// A reminder's message already says since when, and a one-shot event has no failing duration.
+	if evidence := first.Evidence; evidence != nil && e.Type != "reminder" && e.Type != "event_occurred" {
 		switch {
 		case !evidence.CannotCheckSince.IsZero():
-			detail = append(detail, "MMWatchdog has not been able to run the check since "+ClockTime(evidence.CannotCheckSince, e.At))
+			detail = append(detail, "Unable to check since "+ClockTime(evidence.CannotCheckSince, e.At))
 		case !evidence.FailingSince.IsZero() && evidence.LastRunsCounted > 0:
 			detail = append(detail, fmt.Sprintf("failing on and off since %s; %d of the last %d runs failed", ClockTime(evidence.FailingSince, e.At), evidence.LastRunsFailed, evidence.LastRunsCounted))
 		case !evidence.FailingSince.IsZero():
@@ -411,7 +484,12 @@ func AlertBody(e Event, members []Event, hub string) string {
 	if line := quietChecksLine(first); line != "" {
 		detail = append(detail, line)
 	}
-	detail = append(detail, evidenceLines(first.Evidence)...)
+	// Omit opening evidence from reminders: a reminder carries only the latest
+	// summary message, not the latest stdout/stderr, so attaching opening
+	// evidence can display obsolete output from an earlier run.
+	if e.Type != "reminder" {
+		detail = append(detail, evidenceLines(first.Evidence, first.Message)...)
+	}
 	if len(members) > 1 && len(detail) > 0 {
 		lines = append(lines, "from "+AlertNode(first, hub)+":")
 		for _, line := range detail {
@@ -426,14 +504,17 @@ func AlertBody(e Event, members []Event, hub string) string {
 // evidenceLines is a short excerpt of an incident's evidence: the details of
 // the confirming observation, the exit code, and the first five lines of
 // stdout and of stderr.
-func evidenceLines(e *Evidence) []string {
+func evidenceLines(e *Evidence, message string) []string {
 	if e == nil {
 		return nil
 	}
 	o := e.Observation
 	lines := slices.Clone(o.Details)
 	if o.ExitCode != nil {
-		lines = append(lines, fmt.Sprintf("exit code: %d", *o.ExitCode))
+		exitPhrase := fmt.Sprintf("command exited %d", *o.ExitCode)
+		if !strings.Contains(message, exitPhrase) {
+			lines = append(lines, fmt.Sprintf("exit code: %d", *o.ExitCode))
+		}
 	}
 	for _, output := range []struct{ name, text string }{{"stdout", o.Stdout}, {"stderr", o.Stderr}} {
 		text := strings.TrimSpace(output.text)

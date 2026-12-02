@@ -46,20 +46,28 @@ func TestEventChecksOpenAtTheFirstEvent(t *testing.T) {
 				timing := definition.Timing
 				now := time.Now()
 				events := st.Observe(checksandalerts.Observation{Status: "failed", At: now}, timing, false)
-				if len(events) != 1 || events[0].Type != "failed" {
-					t.Fatal("first event did not alert", events)
+				if len(events) != 1 || events[0].Type != "event_occurred" || !events[0].Notify {
+					t.Fatal("first event did not alert as event_occurred", events)
 				}
-				// A later event breaks the healthy streak and keeps the same incident.
+				// A later event breaks the healthy streak and keeps the same burst cooldown without re-alerting.
 				incident := st.FailureIncident.Incident
 				st.Observe(checksandalerts.Observation{Status: "ok", At: now.Add(time.Minute)}, timing, false)
-				st.Observe(checksandalerts.Observation{Status: "failed", At: now.Add(2 * time.Minute)}, timing, false)
+				if again := st.Observe(checksandalerts.Observation{Status: "failed", At: now.Add(2 * time.Minute)}, timing, false); len(again) != 0 {
+					t.Fatal("burst repeat alerted during cooldown", again)
+				}
 				st.Observe(checksandalerts.Observation{Status: "ok", At: now.Add(3 * time.Minute)}, timing, false)
 				if st.FailureIncident.Incident != incident {
-					t.Fatal("event incident closed too early")
+					t.Fatal("event burst closed too early")
 				}
+				// Once the burst cooldown expires, the local state resets quietly with no recovery alert.
 				events = st.Observe(checksandalerts.Observation{Status: "ok", At: now.Add(5 * time.Minute)}, timing, false)
-				if len(events) != 1 || events[0].Type != "recovered" {
-					t.Fatal(events)
+				if len(events) != 0 || st.FailureIncident.Incident != "" {
+					t.Fatalf("expected quiet burst end, got events=%+v incident=%q", events, st.FailureIncident.Incident)
+				}
+				// A subsequent burst after cooldown alerts again cleanly.
+				events = st.Observe(checksandalerts.Observation{Status: "failed", At: now.Add(6 * time.Minute)}, timing, false)
+				if len(events) != 1 || events[0].Type != "event_occurred" || !events[0].Notify {
+					t.Fatal("second burst after cooldown did not alert", events)
 				}
 				if direct {
 					text = strings.Replace(text, "    "+module, "    alert_after_failing_for: 0s\n    "+module, 1)

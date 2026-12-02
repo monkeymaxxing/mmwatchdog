@@ -86,7 +86,7 @@ func (n *NodeNetworkInterface) Run(ctx context.Context, r *CheckRun) Observation
 	o := MeasurementObservation(r.Check, values, unavailable)
 	o.SampleWindow = window
 	if o.Status != "unknown" {
-		o.Message += fmt.Sprintf(" over %.3fs", window.Seconds())
+		o.Message += " over " + formatSampleWindow(window)
 	}
 	// The kernel writes 1 into the file carrier while the interface has a
 	// link, and gives no answer for an interface that is turned off.

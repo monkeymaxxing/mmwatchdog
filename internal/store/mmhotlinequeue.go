@@ -521,7 +521,7 @@ func withoutNodeNames(line string, names ...string) string {
 // the severity its command stated.
 func MMHotlineNotice(message checksandalerts.Event, from QueuedBy) checksandalerts.Event {
 	severity := "info"
-	if (message.Type == "rebooted" || message.Type == "notice") && config.SeverityRank(message.AlertSeverity) >= 0 {
+	if (message.Type == "rebooted" || message.Type == "notice" || message.Type == "event_occurred") && config.SeverityRank(message.AlertSeverity) >= 0 {
 		severity = message.AlertSeverity
 	}
 	if message.Title == "" {
@@ -531,7 +531,14 @@ func MMHotlineNotice(message checksandalerts.Event, from QueuedBy) checksandaler
 	if message.DeliverOnThisNode && from.Role == FallbackSender {
 		sentBy = "Sent directly by the MMWatchdog node " + from.Node + "."
 	}
-	return MMHotlineEvent(message, message.ID, "", severity, message.Title, []string{message.Body, sentBy})
+	// A one-shot event at sos carries a scoped sender_incident_key so repeated
+	// bursts while an SOS is still unresolved attach to the open incident until
+	// a person resolves it, after which the next burst opens a fresh SOS.
+	key := ""
+	if message.Type == "event_occurred" && severity == "sos" {
+		key = checksandalerts.ScopeFleetIncidentKey(checksandalerts.FleetIncidentKey(checksandalerts.ReadableFleetIncidentKey(message, checksandalerts.FailureIncidentEvents.Failed, from.hub())), from.Node, from.FleetIdentity)
+	}
+	return MMHotlineEvent(message, message.ID, key, severity, message.Title, []string{message.Body, sentBy})
 }
 
 // mmhotlineResolution is the one alert that resolves a key once no node has
@@ -543,6 +550,9 @@ func MMHotlineNotice(message checksandalerts.Event, from QueuedBy) checksandaler
 // fleet, or the node's own words when the incidents of one node closed, as
 // always on a standalone node, whose set holds its own incidents only.
 func mmhotlineResolution(key string, about checksandalerts.Event, nodes []string, kind, severity string, othersStillOpen bool, cause checksandalerts.Event, from QueuedBy, now time.Time) checksandalerts.Event {
+	if cause.AlertText != nil {
+		about.AlertText = cause.AlertText.Clone()
+	}
 	parts, was := closingTitle(key, about, nodes, 0, kind, othersStillOpen)
 	title := checksandalerts.TitleText(parts)
 	summary := title
@@ -564,14 +574,17 @@ func mmhotlineResolution(key string, about checksandalerts.Event, nodes []string
 // holds the check group, the check, and the finding of the key's
 // incidents.
 func mmhotlineSosResolution(key string, about checksandalerts.Event, still []string, severity string, cause checksandalerts.Event, from QueuedBy, now time.Time) checksandalerts.Event {
-	title := about.AboutCheck() + " is no longer SOS on any node"
+	if cause.AlertText != nil {
+		about.AlertText = cause.AlertText.Clone()
+	}
+	title := about.DisplayCheck() + " is no longer SOS on any node"
 	switch {
 	case key == checksandalerts.SilenceIncidentKey:
 		title = "No node that stopped reporting to the MMWatchdog fleet hub is SOS any more"
 	case about.CheckGroup == checksandalerts.NodeReportsCheckGroup && about.Check == checksandalerts.HubCheck:
 		title = "No node that cannot reach the MMWatchdog fleet hub is SOS any more"
 	case checksandalerts.ReadableKeyIsAboutCannotCheck(key):
-		title = "The alert that MMWatchdog cannot check " + about.AboutCheck() + " is no longer SOS on any node"
+		title = "Monitoring could not check " + about.DisplayCheck() + " is no longer SOS on any node"
 	}
 	group := about.CheckGroup
 	lines := []string{title + "; still " + checksandalerts.AlertSeverityLabel(severity) + " on " + strings.Join(still, ", ") + "."}

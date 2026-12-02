@@ -854,11 +854,10 @@ def suite(mark=print):
                     dict(token=destination_services_stand_in.PUSHOVER_APPLICATION_TOKEN,
                          user=destination_services_stand_in.PUSHOVER_USER_OR_GROUP_KEY,
                          priority=2, title=on_hub['title_with_alert_severity'], message=on_hub['body'],
-                         monospace=1, retry=300, expire=3600, tags='mmwatchdog_fleet_' + key),
+                         retry=300, expire=3600, tags='mmwatchdog_fleet_' + key),
                     dict(token=destination_services_stand_in.PUSHOVER_APPLICATION_TOKEN,
                          user=destination_services_stand_in.PUSHOVER_USER_OR_GROUP_KEY,
-                         priority=0, title=on_peer['title_with_alert_severity'], message=on_peer['body'],
-                         monospace=1),
+                         priority=0, title=on_peer['title_with_alert_severity'], message=on_peer['body']),
                 ]
                 assert all(r['path'] == '/1/messages.json' and r['content_type'] == 'application/json' for r in requests), requests
                 assert sorted((r['payload'] for r in requests), key=lambda m: m['title']) == sorted(expected, key=lambda m: m['title']), (requests, on_hub, on_peer)
@@ -896,7 +895,7 @@ def suite(mark=print):
                 assert message == dict(token=destination_services_stand_in.PUSHOVER_APPLICATION_TOKEN,
                                        user=destination_services_stand_in.PUSHOVER_USER_OR_GROUP_KEY,
                                        priority=0, title='Resolved SOS: ' + group_and_check(check) + ' is ok on every node again',
-                                       message=message['message'], monospace=1), message
+                                       message=message['message']), message
                 assert message['message'].split('\n')[0] == group_and_check(check) + ' is ok on every node again (was failing on ' + both_nodes + ')', message
         finally:
             for guest in (vm.NAME, peer_guest):
@@ -1408,7 +1407,7 @@ def suite(mark=print):
             report_exact_finding(exact_finding['1.0-4'], guest=peer_guest)
             reopened = wait(lambda: [e for e in flaw_at_capture('failed') if e['exact_finding'] == exact_finding['1.0-4']], 'the changed exact finding opens the key again', timeout=30)
             assert len(reopened) == 1 and reopened[0]['node'] == name and reopened[0]['alert_severity'] == 'warn', reopened
-            assert reopened[0]['message'] == exact_finding['1.0-4'] + '; an earlier exact finding was set aside: ' + set_aside_reason, reopened
+            assert reopened[0]['message'] == exact_finding['1.0-4'] + '; an earlier version of this finding was set aside: ' + set_aside_reason, reopened
             # An empty list is valid and sets nothing aside.
             vm.write(SET_ASIDE_FINDINGS_FILE, json.dumps({'set_aside_findings': []}))
             mmwatchdog('reload', 0)

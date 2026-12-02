@@ -552,8 +552,8 @@ def suite(cli, status, state, events, received_by_webhook, wait, mark, setup_ste
             'redis_with_another_password': {'redis': {'connection_security': 'unencrypted', 'address': '127.0.0.1:6379', 'login_password_file': '/etc/mmwatchdog/secrets/redis-wrong'}, 'alert_severity': 'info'},
             'memcached_is_no_redis': {'redis': {'connection_security': 'unencrypted', 'address': '127.0.0.1:11211'}, 'alert_severity': 'info'}})
         reload()
-        memcached = becomes('cache/memcached_answers_and_has_room', 'ok', 'cache_used_percent is ')
-        assert re.search(r' \(fails above 95\); the memcached server at 127\.0\.0\.1:11211 gave its statistics; hits, misses, and evictions over \d+\.\d{3}s$', memcached['message']), memcached
+        memcached = becomes('cache/memcached_answers_and_has_room', 'ok', 'Cache used is ')
+        assert re.search(r'% \(limit: 95%\); the memcached server at 127\.0\.0\.1:11211 gave its statistics; hits, misses, and evictions over \d+(?:\.\d+)?[a-z]+$', memcached['message']), memcached
         assert memcached['measurements']['current_connections']['unit'] == 'connections' and memcached['measurements']['current_connections']['value'] >= 1, memcached
         assert 0 <= memcached['measurements']['cache_used_percent']['value'] < 5, memcached
         units = {'cached_items': 'items', 'cache_hits_per_second': 'hits per second', 'cache_misses_per_second': 'misses per second', 'cache_evictions_per_second': 'evictions per second'}
@@ -659,8 +659,8 @@ def suite(cli, status, state, events, received_by_webhook, wait, mark, setup_ste
             'transaction_ids_below_half_way': {'postgresql': {}, 'fail_when_measurement_above': {'transaction_ids_used_before_wraparound_percent': 50}, 'alert_severity': 'info'},
             **{name: {'postgresql': inputs, 'alert_severity': 'info'} for name, inputs in checks_of_the_connection_security({'login_role': 'mmwatchdog_monitoring'}).items()}})
         reload()
-        primary = becomes('postgresql/server_on_this_node', 'ok', 'connections_used_percent is ')
-        assert primary['message'].endswith(' (fails above 90); the PostgreSQL server answers; it is a primary') and 0 < primary['measurements']['connections_used_percent']['value'] < 50, primary
+        primary = becomes('postgresql/server_on_this_node', 'ok', 'Connections used is ')
+        assert primary['message'].endswith('% (limit: 90%); the PostgreSQL server answers; it is a primary') and 0 < primary['measurements']['connections_used_percent']['value'] < 50, primary
         becomes('postgresql/through_a_login', 'ok', 'the PostgreSQL server answers; it is a primary')
         # The share of the blocks read since the run before that the shared
         # buffers held. Each run's own connection reads blocks, so an idle
@@ -671,11 +671,11 @@ def suite(cli, status, state, events, received_by_webhook, wait, mark, setup_ste
             age = hits['measurements']['transaction_ids_used_before_wraparound_percent']
             assert age['unit'] == 'percent' and 0 <= age['value'] < 20, hits
         for check, expected_status, limit in [('transaction_ids_above_zero', 'failed', 0), ('transaction_ids_below_half_way', 'ok', 50)]:
-            age_limited = becomes('postgresql/' + check, expected_status, 'transaction_ids_used_before_wraparound_percent is ')
-            assert ' (fails above ' + str(limit) + ');' in age_limited['message'], age_limited
+            age_limited = becomes('postgresql/' + check, expected_status, 'Transaction IDs used is ')
+            assert '% (limit: ' + str(limit) + '%);' in age_limited['message'], age_limited
         refused = becomes('postgresql/with_another_password', 'failed', 'the PostgreSQL server did not answer the check: psql: error: ')
         assert 'password authentication failed for user "mmwatchdog_monitoring"' in refused['message'] and 'another password' not in json.dumps(refused), refused
-        becomes('postgresql/primary_is_0_seconds_behind', 'ok', 'replication_lag_seconds is 0 (fails above 5); the PostgreSQL server answers; it is a primary')
+        becomes('postgresql/primary_is_0_seconds_behind', 'ok', 'Replication lag is 0s (limit: 5s); the PostgreSQL server answers; it is a primary')
         # A check of a server that it reaches over the network says how the
         # connection is protected. With verified_tls the certificate must be
         # valid for the name of the check, by the authorities that the check
@@ -753,7 +753,7 @@ def suite(cli, status, state, events, received_by_webhook, wait, mark, setup_ste
         reload()
         as_postgres('CREATE TABLE IF NOT EXISTS mmwatchdog_test (written timestamptz)')
         as_postgres('INSERT INTO mmwatchdog_test VALUES (now())')
-        level = becomes('postgresql/replica_is_less_than_5_seconds_behind', 'ok', 'replication_lag_seconds is 0 (fails above 5); the PostgreSQL server answers; it is a replica, 0 seconds behind its primary')
+        level = becomes('postgresql/replica_is_less_than_5_seconds_behind', 'ok', 'Replication lag is 0s (limit: 5s); the PostgreSQL server answers; it is a replica, 0 seconds behind its primary')
         assert level['measurements']['replication_lag_seconds'] == {'value': 0, 'unit': 'seconds'}, level
         age = level['measurements']['transaction_ids_used_before_wraparound_percent']
         assert age['unit'] == 'percent' and 0 <= age['value'] < 20, level
@@ -763,7 +763,7 @@ def suite(cli, status, state, events, received_by_webhook, wait, mark, setup_ste
         behind = wait(lambda: last('postgresql/replica_is_less_than_5_seconds_behind')['status'] == 'failed' and last('postgresql/replica_is_less_than_5_seconds_behind'), timeout=60)
         assert behind['measurements']['replication_lag_seconds']['value'] > 5 and ' seconds behind its primary' in behind['message'] and 'not connected' not in behind['message'], behind
         as_postgres('SELECT pg_wal_replay_resume()', port=5433)
-        becomes('postgresql/replica_is_less_than_5_seconds_behind', 'ok', 'replication_lag_seconds is 0 (fails above 5)')
+        becomes('postgresql/replica_is_less_than_5_seconds_behind', 'ok', 'Replication lag is 0s (limit: 5s)')
         # The primary goes away: the server on this node no longer answers,
         # and the replica falls behind from then on.
         vm.console(postgresql['stop'])
@@ -782,7 +782,7 @@ def suite(cli, status, state, events, received_by_webhook, wait, mark, setup_ste
         # with its limit on the lag, stays right: a primary is 0 seconds
         # behind.
         vm.console(postgresql['promote_the_replica'])
-        becomes('postgresql/replica_is_less_than_5_seconds_behind', 'ok', 'replication_lag_seconds is 0 (fails above 5); the PostgreSQL server answers; it is a primary')
+        becomes('postgresql/replica_is_less_than_5_seconds_behind', 'ok', 'Replication lag is 0s (limit: 5s); the PostgreSQL server answers; it is a primary')
         vm.console(postgresql['remove_the_replica'])
         # openSUSE Leap 16.1 has pgBackRest 2.53.1, which supports PostgreSQL up to 17, and its
         # package postgresql-server installs PostgreSQL 18: pgBackRest stops with "unexpected
@@ -805,13 +805,13 @@ def suite(cli, status, state, events, received_by_webhook, wait, mark, setup_ste
             reload()
             # While pgBackRest archives, no segment waits long. A check with
             # login_role does not measure the wait.
-            archived = becomes(archive_lag, 'ok', 'wal_archive_lag_seconds is ')
-            assert archived['message'].endswith(' (fails above 20); the PostgreSQL server answers; it is a primary') and archived['measurements']['wal_archive_lag_seconds']['unit'] == 'seconds' and archived['measurements']['wal_archive_lag_seconds']['value'] < 20, archived
+            archived = becomes(archive_lag, 'ok', 'WAL archive lag is ')
+            assert archived['message'].endswith('s (limit: 20s); the PostgreSQL server answers; it is a primary') and archived['measurements']['wal_archive_lag_seconds']['unit'] == 'seconds' and archived['measurements']['wal_archive_lag_seconds']['value'] < 20, archived
             fresh('postgresql/through_a_login')
             through_a_login = becomes('postgresql/through_a_login', 'ok', 'the PostgreSQL server answers; it is a primary')
             assert 'wal_archive_lag_seconds' not in through_a_login['measurements'], through_a_login
-            backed_up = becomes(latest_backup, 'ok', 'latest_backup_age_hours is ')
-            assert ' (fails above 26); the latest backup of stanza main finished ' in backed_up['message'] and backed_up['message'].endswith(', a full backup') and backed_up['measurements']['latest_backup_age_hours']['unit'] == 'hours' and 0 <= backed_up['measurements']['latest_backup_age_hours']['value'] < 1, backed_up
+            backed_up = becomes(latest_backup, 'ok', 'Latest backup age is ')
+            assert ' hours (limit: 26 hours); the latest backup of stanza main finished ' in backed_up['message'] and backed_up['message'].endswith(', a full backup') and backed_up['measurements']['latest_backup_age_hours']['unit'] == 'hours' and 0 <= backed_up['measurements']['latest_backup_age_hours']['value'] < 1, backed_up
             no_stanza = 'pgBackRest reports a problem with stanza nosuch: repo1: missing stanza path'
             missing = becomes('postgresql/stanza_that_does_not_exist', 'failed', no_stanza)
             assert missing['message'] == no_stanza, missing
@@ -822,7 +822,7 @@ def suite(cli, status, state, events, received_by_webhook, wait, mark, setup_ste
             as_postgres('INSERT INTO mmwatchdog_test VALUES (now())')
             as_postgres('SELECT pg_switch_wal()')
             waiting = wait(lambda: last(archive_lag)['status'] == 'failed' and last(archive_lag), timeout=60)
-            assert waiting['message'].startswith('wal_archive_lag_seconds is ') and waiting['message'].endswith(' (fails above 20); the PostgreSQL server answers; it is a primary') and waiting['measurements']['wal_archive_lag_seconds']['value'] > 20, waiting
+            assert waiting['message'].startswith('WAL archive lag is ') and waiting['message'].endswith('s (limit: 20s); the PostgreSQL server answers; it is a primary') and waiting['measurements']['wal_archive_lag_seconds']['value'] > 20, waiting
             becomes(latest_backup, 'failed', 'pgBackRest reports a problem with stanza main: repo1: [FileOpenError] unable to load info file')
             # Repaired, the server archives what waits. A new segment wakes its
             # archiver at once: after three failed attempts it waits up to a
@@ -831,7 +831,7 @@ def suite(cli, status, state, events, received_by_webhook, wait, mark, setup_ste
             as_postgres('INSERT INTO mmwatchdog_test VALUES (now())')
             as_postgres('SELECT pg_switch_wal()')
             wait(lambda: last(archive_lag)['status'] == 'ok', timeout=120)
-            becomes(latest_backup, 'ok', 'latest_backup_age_hours is ')
+            becomes(latest_backup, 'ok', 'Latest backup age is ')
             # Without archive_mode the server archives nothing, so the wait has
             # no measurement, and the check with a limit on it is unknown.
             vm.console('rm -f ' + postgresql['archiving_settings'] + ' && ' + postgresql['restart'])
@@ -873,20 +873,20 @@ def suite(cli, status, state, events, received_by_webhook, wait, mark, setup_ste
             'innodb_history_is_short': {'mysql': {}, 'fail_when_measurement_above': {'innodb_history_list_length': 100}, 'alert_severity': 'warn'},
             'innodb_history_through_a_login': {'mysql': dict(login, login_user='mmwatchdog_monitoring'), 'fail_when_measurement_above': {'innodb_history_list_length': 100}, 'alert_severity': 'info'}})
         reload()
-        server = becomes('mysql/server_on_this_node', 'ok', 'connections_used_percent is ')
-        assert server['message'].endswith(' (fails above 90); the MySQL server answers; it is no replica') and 0 < server['measurements']['connections_used_percent']['value'] < 50, server
+        server = becomes('mysql/server_on_this_node', 'ok', 'Connections used is ')
+        assert server['message'].endswith('% (limit: 90%); the MySQL server answers; it is no replica') and 0 < server['measurements']['connections_used_percent']['value'] < 50, server
         becomes('mysql/through_a_login', 'ok', 'the MySQL server answers')
         refused = becomes('mysql/with_another_password', 'failed', 'the MySQL server did not answer the check: ERROR 1045 ')
         assert "Access denied for user 'mmwatchdog_monitoring'" in refused['message'] and 'another password' not in json.dumps(refused), refused
-        becomes('mysql/is_no_replica', 'ok', 'replication_lag_seconds is 0 (fails above 5); the MySQL server answers; it is no replica')
+        becomes('mysql/is_no_replica', 'ok', 'Replication lag is 0s (limit: 5s); the MySQL server answers; it is no replica')
         becomes('mysql/may_not_ask_for_the_replica_status', 'unknown', 'the account of the check may not ask for the status of a replica: it needs the privilege REPLICATION CLIENT, or REPLICA MONITOR on MariaDB')
         # InnoDB's history list length: MariaDB gives it to every account,
         # also to mmwatchdog_monitoring, which has no privilege. mmwatchdog_monitoring may
         # not ask whether the server is a replica, so its message does not
         # say.
         for check, answers in [('innodb_history_is_short', 'the MySQL server answers; it is no replica'), ('innodb_history_through_a_login', 'the MySQL server answers')]:
-            short = becomes('mysql/' + check, 'ok', 'innodb_history_list_length is ')
-            assert short['message'].endswith(' (fails above 100); ' + answers) and short['measurements']['innodb_history_list_length']['unit'] == 'transactions', short
+            short = becomes('mysql/' + check, 'ok', 'InnoDB history list length is ')
+            assert short['message'].endswith(' (limit: 100); ' + answers) and short['measurements']['innodb_history_list_length']['unit'] == 'transactions', short
         # A session holds a snapshot open, and another commits 300 changes:
         # InnoDB keeps the old row version of each for that session. When
         # InnoDB purges them after the session ends is the server's own
@@ -896,12 +896,12 @@ def suite(cli, status, state, events, received_by_webhook, wait, mark, setup_ste
                    'systemd-run --quiet --unit mmwatchdog-holds-a-snapshot mariadb --execute ' + shlex.quote(SNAPSHOT_HELD))
         wait(lambda: vm.console("mariadb --batch --skip-column-names --execute \"SELECT COUNT(*) FROM information_schema.PROCESSLIST WHERE INFO = 'SELECT SLEEP(3600)'\"").stdout.strip() == '1')
         vm.console('for i in $(seq ' + str(CHANGES_THAT_GROW_THE_HISTORY) + '); do echo "UPDATE ' + HISTORY_TABLE + ' SET changes = changes + 1 WHERE id = 1;"; done | mariadb')
-        grown = becomes('mysql/innodb_history_through_a_login', 'failed', 'innodb_history_list_length is ')
+        grown = becomes('mysql/innodb_history_through_a_login', 'failed', 'InnoDB history list length is ')
         # How many of the changes the length counts at once is the server's
         # business: under load InnoDB counted 147 to 295 of the 300. The
         # limit of 100 is what the check must hold to.
-        assert grown['measurements']['innodb_history_list_length']['value'] > 100 and grown['message'].endswith(' (fails above 100); the MySQL server answers'), grown
-        becomes('mysql/innodb_history_is_short', 'failed', 'innodb_history_list_length is ')
+        assert grown['measurements']['innodb_history_list_length']['value'] > 100 and grown['message'].endswith(' (limit: 100); the MySQL server answers'), grown
+        becomes('mysql/innodb_history_is_short', 'failed', 'InnoDB history list length is ')
         session = vm.console("mariadb --batch --skip-column-names --execute \"SELECT ID FROM information_schema.PROCESSLIST WHERE INFO = 'SELECT SLEEP(3600)'\"").stdout.strip()
         vm.console('mariadb --execute "KILL ' + session + '"; ' + vm.each_unit('stop', ['mmwatchdog-holds-a-snapshot']) + '; ' + vm.each_unit('reset-failed', ['mmwatchdog-holds-a-snapshot']) + '; mariadb -e "DROP DATABASE mmwatchdog_test"')
         for check in ['innodb_history_is_short', 'innodb_history_through_a_login']:
@@ -914,7 +914,7 @@ def suite(cli, status, state, events, received_by_webhook, wait, mark, setup_ste
         vm.console("mariadb -e \"CHANGE MASTER 'orders' TO MASTER_HOST='127.0.0.1', MASTER_PORT=3999, MASTER_USER='replication', MASTER_PASSWORD='x', MASTER_CONNECT_RETRY=2; START SLAVE 'orders'\"")
         becomes('mysql/is_no_replica', 'failed', 'the MySQL replica does not follow its source of the connection orders: it is not receiving changes (Connecting); it is applying changes')
         vm.console("mariadb -e \"STOP SLAVE 'orders'; RESET SLAVE 'orders' ALL\"")
-        becomes('mysql/is_no_replica', 'ok', 'replication_lag_seconds is 0 (fails above 5); the MySQL server answers; it is no replica')
+        becomes('mysql/is_no_replica', 'ok', 'Replication lag is 0s (limit: 5s); the MySQL server answers; it is no replica')
         # The server gets the certificate of the test, which a certificate
         # authority signed that the guest does not know. MariaDB's client
         # program would encrypt through the local socket too, and would
@@ -1068,19 +1068,19 @@ def suite(cli, status, state, events, received_by_webhook, wait, mark, setup_ste
 
             def mysql_itself(cannot_connect, unknown_authority, another_name):
                 """The checks against the two servers, with the client program that MMWatchdog finds on the guest. Each client program says in its own words that it cannot connect, and that it does not accept a certificate."""
-                answers = becomes('mysql_itself/source_answers', 'ok', 'replication_lag_seconds is 0 (fails above 5); the MySQL server answers; it is no replica')
+                answers = becomes('mysql_itself/source_answers', 'ok', 'Replication lag is 0s (limit: 5s); the MySQL server answers; it is no replica')
                 assert 0 < answers['measurements']['connections_used_percent']['value'] < 50, answers
                 becomes('mysql_itself/certificate_of_an_unknown_authority', 'failed', 'the MySQL server did not answer the check: ERROR 2026 (HY000): ' + unknown_authority)
                 becomes('mysql_itself/certificate_for_another_name', 'failed', 'the MySQL server did not answer the check: ERROR 2026 (HY000): ' + another_name)
-                follows = becomes('mysql_itself/replica_follows_its_source', 'ok', 'replication_lag_seconds is 0 (fails above 5); the MySQL server answers; it is a replica, 0 seconds behind its source')
+                follows = becomes('mysql_itself/replica_follows_its_source', 'ok', 'Replication lag is 0s (limit: 5s); the MySQL server answers; it is a replica, 0 seconds behind its source')
                 assert follows['measurements']['replication_lag_seconds'] == {'value': 0, 'unit': 'seconds'}, follows
                 refused = becomes('mysql_itself/with_another_password', 'failed', 'the MySQL server did not answer the check: ERROR 1045 ')
                 assert "Access denied for user 'mmwatchdog_monitoring'" in refused['message'] and 'another password' not in json.dumps(refused), refused
                 becomes('mysql_itself/may_not_ask_for_the_replica_status', 'unknown', 'the account of the check may not ask for the status of a replica: it needs the privilege REPLICATION CLIENT, or REPLICA MONITOR on MariaDB')
                 # mmwatchdog_reads_innodb has PROCESS and not REPLICATION CLIENT, so
                 # its message does not say whether the server is a replica.
-                short = becomes('mysql_itself/innodb_history_is_short', 'ok', 'innodb_history_list_length is ')
-                assert short['message'].endswith(' (fails above 100); the MySQL server answers') and short['measurements']['innodb_history_list_length']['unit'] == 'transactions', short
+                short = becomes('mysql_itself/innodb_history_is_short', 'ok', 'InnoDB history list length is ')
+                assert short['message'].endswith(' (limit: 100); the MySQL server answers') and short['measurements']['innodb_history_list_length']['unit'] == 'transactions', short
                 becomes('mysql_itself/may_not_read_the_innodb_history', 'unknown', 'the account of the check may not read the InnoDB history list length: it needs the privilege PROCESS')
                 # The replica applies each change 30 seconds late: it is behind
                 # by the age of the change that waits.
@@ -1089,7 +1089,7 @@ def suite(cli, status, state, events, received_by_webhook, wait, mark, setup_ste
                 behind = wait(lambda: last('mysql_itself/replica_follows_its_source').get('measurements', {}).get('replication_lag_seconds', {}).get('value', 0) > 5 and last('mysql_itself/replica_follows_its_source'), timeout=60)
                 assert behind['status'] == 'failed' and behind['measurements']['replication_lag_seconds']['value'] <= 31 and behind['message'].endswith(' seconds behind its source'), behind
                 in_mysql('mmwatchdog-test-mysql-replica', 'STOP REPLICA SQL_THREAD; CHANGE REPLICATION SOURCE TO SOURCE_DELAY=0; START REPLICA SQL_THREAD')
-                becomes('mysql_itself/replica_follows_its_source', 'ok', 'replication_lag_seconds is 0 (fails above 5)')
+                becomes('mysql_itself/replica_follows_its_source', 'ok', 'Replication lag is 0s (limit: 5s)')
                 # A replica that does not apply changes, and one whose source
                 # is gone, give no number: the check fails by itself.
                 in_mysql('mmwatchdog-test-mysql-replica', 'STOP REPLICA SQL_THREAD')
@@ -1126,7 +1126,7 @@ def suite(cli, status, state, events, received_by_webhook, wait, mark, setup_ste
             vm.console('docker exec --detach --env MYSQL_PWD=' + shlex.quote(DATABASE_PASSWORD) + ' mmwatchdog-test-mysql-source mysql --user=root --execute ' + shlex.quote(SNAPSHOT_HELD))
             wait(lambda: in_mysql('mmwatchdog-test-mysql-source', "SELECT COUNT(*) FROM information_schema.PROCESSLIST WHERE INFO = 'SELECT SLEEP(3600)'") == '1')
             in_mysql('mmwatchdog-test-mysql-source', ' '.join(['UPDATE ' + HISTORY_TABLE + ' SET changes = changes + 1 WHERE id = 1;'] * CHANGES_THAT_GROW_THE_HISTORY))
-            grown = becomes('mysql_itself/innodb_history_is_short', 'failed', 'innodb_history_list_length is ')
+            grown = becomes('mysql_itself/innodb_history_is_short', 'failed', 'InnoDB history list length is ')
             assert grown['measurements']['innodb_history_list_length']['value'] > 100, grown
             vm.console('rm -f /usr/local/bin/mysql; ' + layout()['put_back_mariadb_client'] + '; docker rm --force ' + ' '.join(MYSQL_SERVERS) + ' >/dev/null')
             del groups['mysql_itself']
@@ -1145,8 +1145,8 @@ def suite(cli, status, state, events, received_by_webhook, wait, mark, setup_ste
             'is_no_database': {'sqlite_database': {'path': FIXTURE + '/sqlite/notes.txt'}, 'alert_severity': 'info'},
             'is_missing': {'sqlite_database': {'path': FIXTURE + '/sqlite/missing.db'}, 'alert_severity': 'info'}})
         reload()
-        answers = becomes('sqlite/database_answers', 'ok', 'write_ahead_log_size_mib is ')
-        assert answers['message'].endswith(' (fails above 500); ' + database + ' answers a query, and its integrity is intact'), answers
+        answers = becomes('sqlite/database_answers', 'ok', 'Write-ahead log size is ')
+        assert answers['message'].endswith(' MiB (limit: 500 MiB); ' + database + ' answers a query, and its integrity is intact'), answers
         rows = int(vm.console("python3 -c \"import sqlite3; print(sqlite3.connect('file:" + database + "?mode=ro', uri=True).execute('SELECT count(*) FROM jobs').fetchone()[0])\"").stdout)
         wait(lambda: int(vm.console("python3 -c \"import sqlite3; print(sqlite3.connect('file:" + database + "?mode=ro', uri=True).execute('SELECT count(*) FROM jobs').fetchone()[0])\"").stdout) > rows + 150, timeout=40)
         grown = last('sqlite/database_answers')
@@ -1173,8 +1173,8 @@ def suite(cli, status, state, events, received_by_webhook, wait, mark, setup_ste
             'page_for_people': {'apache_status': {'url': 'http://127.0.0.1/server-status'}, 'alert_severity': 'info'},
             'no_status_page': {'apache_status': {'url': 'http://127.0.0.1/no-such-page?auto'}, 'alert_severity': 'info'}})
         reload()
-        apache = becomes('apache/apache_answers_and_has_free_workers', 'ok', 'busy_workers_percent is ')
-        assert ' (fails above 90); the module reported: Apache answers; ' in apache['message'] and apache['message'].endswith(' workers are busy'), apache
+        apache = becomes('apache/apache_answers_and_has_free_workers', 'ok', 'Busy workers percent is ')
+        assert '% (limit: 90%); the module reported: Apache answers; ' in apache['message'] and apache['message'].endswith(' workers are busy'), apache
         assert apache['measurements']['busy_workers']['value'] >= 1 and apache['measurements']['idle_workers']['unit'] == 'workers' and 0 < apache['measurements']['busy_workers_percent']['value'] < 50, apache
         assert state('apache/apache_answers_and_has_free_workers')['module_kind'] == 'official_extra'
         becomes('apache/page_for_people', 'unknown', 'the answer is not the status page of Apache in the form for programs')
@@ -1216,7 +1216,7 @@ def suite(cli, status, state, events, received_by_webhook, wait, mark, setup_ste
                 'pool_was_scrubbed_within_35_days': {'zfs_pool': {'pool_name': POOL}, 'fail_when_measurement_above': {'days_since_last_scrub': 35}, 'alert_severity': 'warn'},
                 'pool_that_is_not_there': {'zfs_pool': {'pool_name': 'nosuchpool'}, 'alert_severity': 'info'}})
             reload()
-            pool = becomes('zfs/pool_is_healthy_and_has_room', 'ok', 'space_used_percent is 0 (fails above 80); the module reported: the ZFS pool ' + POOL + ' is ONLINE and healthy')
+            pool = becomes('zfs/pool_is_healthy_and_has_room', 'ok', 'Disk space used is 0% (limit: 80%); the module reported: the ZFS pool ' + POOL + ' is ONLINE and healthy')
             assert set(pool['measurements']) == {'space_used_percent', 'free_space_fragmentation_percent', 'days_since_last_scrub'} and pool['measurements']['space_used_percent']['unit'] == 'percent', pool
             becomes('zfs/pool_that_is_not_there', 'failed', 'this node has no ZFS pool named nosuchpool')
 
@@ -1226,7 +1226,7 @@ def suite(cli, status, state, events, received_by_webhook, wait, mark, setup_ste
                     found = wait(lambda: last('zfs/pool_was_scrubbed_within_35_days')['status'] == 'ok' and text in last('zfs/pool_was_scrubbed_within_35_days')['message'] and last('zfs/pool_was_scrubbed_within_35_days'))
                 except AssertionError:
                     raise AssertionError((text, last('zfs/pool_was_scrubbed_within_35_days'))) from None
-                assert found['message'].startswith('days_since_last_scrub is ') and ' (fails above 35); the module reported: the ZFS pool ' + POOL + ' is ONLINE and healthy; ' in found['message'], found
+                assert found['message'].startswith('Days since last scrub is ') and ' days (limit: 35 days); the module reported: the ZFS pool ' + POOL + ' is ONLINE and healthy; ' in found['message'], found
                 assert 0 <= found['measurements']['days_since_last_scrub']['value'] < 1 and found['measurements']['days_since_last_scrub']['unit'] == 'days', found
                 return found
 
@@ -1340,7 +1340,7 @@ def suite(cli, status, state, events, received_by_webhook, wait, mark, setup_ste
             # A guest without the shell cannot check.
             mongodb('server_of_its_own', 'unknown', 'MMWatchdog cannot run mongosh, the shell of MongoDB: ')
             vm.console('install -d ' + CLIENT_PROGRAMS + '; docker cp --follow-link mmwatchdog-test-mongodb-alone:/usr/bin/mongosh ' + CLIENT_PROGRAMS + '/mongosh >/dev/null; ln -sf ' + CLIENT_PROGRAMS + '/mongosh /usr/local/bin/mongosh')
-            alone = mongodb('server_of_its_own', 'ok', ' (fails above 90); the module reported: the MongoDB server answers; it is a server of its own, in no replica set')
+            alone = mongodb('server_of_its_own', 'ok', '% (limit: 90%); the module reported: the MongoDB server answers; it is a server of its own, in no replica set')
             assert set(alone['measurements']) == {'connections_used_percent'} and 0 < alone['measurements']['connections_used_percent']['value'] < 5, alone
             assert mongodb('through_a_login', 'ok')['message'] == 'the MongoDB server answers; it is a server of its own, in no replica set'
             needs_login = mongodb('without_the_login', 'failed', 'the MongoDB server did not answer the check: MongoServerError: ')
@@ -1365,7 +1365,7 @@ def suite(cli, status, state, events, received_by_webhook, wait, mark, setup_ste
             in_mongodb('mmwatchdog-test-mongodb-1', 'rs.initiate({_id: "mmwatchdogtest", members: [{_id: 0, host: "mmwatchdog-test-mongodb-1:27017", priority: 2}, {_id: 1, host: "mmwatchdog-test-mongodb-2:27017", priority: 1}, {_id: 2, host: "mmwatchdog-test-mongodb-arbiter:27017", arbiterOnly: true}], '
                        'settings: {heartbeatIntervalMillis: 500, heartbeatTimeoutSecs: 2, electionTimeoutMillis: 2000}})')
             primary = mongodb('first_member', 'ok', 'the MongoDB server answers; it is a member of the replica set mmwatchdogtest in the state PRIMARY', timeout=120)
-            assert primary['message'].startswith('replication_lag_seconds is 0 (fails above 5); ') and primary['measurements']['replication_lag_seconds'] == {'value': 0, 'unit': 'seconds'}, primary
+            assert primary['message'].startswith('Replication lag is 0s (limit: 5s); ') and primary['measurements']['replication_lag_seconds'] == {'value': 0, 'unit': 'seconds'}, primary
             secondary = mongodb('second_member', 'ok', 'the MongoDB server answers; it is a member of the replica set mmwatchdogtest in the state SECONDARY', timeout=120)
             assert 0 <= secondary['measurements']['replication_lag_seconds']['value'] <= 5, secondary
             arbiter = mongodb('arbiter', 'ok', 'the MongoDB server answers; it is a member of the replica set mmwatchdogtest in the state ARBITER', timeout=120)
@@ -1374,7 +1374,7 @@ def suite(cli, status, state, events, received_by_webhook, wait, mark, setup_ste
             # it falls behind.
             in_mongodb('mmwatchdog-test-mongodb-2', 'db.fsyncLock()')
             in_mongodb('mmwatchdog-test-mongodb-1', 'db.getSiblingDB("mmwatchdog_test").written.insertOne({at: new Date()})')
-            fell_behind = mongodb('second_member', 'failed', 'replication_lag_seconds is ', timeout=120)
+            fell_behind = mongodb('second_member', 'failed', 'Replication lag is ', timeout=120)
             assert fell_behind['measurements']['replication_lag_seconds']['value'] > 5 and 'in the state SECONDARY' in fell_behind['message'], fell_behind
             in_mongodb('mmwatchdog-test-mongodb-2', 'db.fsyncUnlock()')
             mongodb('second_member', 'ok')

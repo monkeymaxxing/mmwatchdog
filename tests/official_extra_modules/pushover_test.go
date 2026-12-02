@@ -173,29 +173,27 @@ func TestPushoverSendsTheTitleAndTheBody(t *testing.T) {
 		alert checksandalerts.Event
 		want  map[string]any
 	}{
-		{"an sos failure", pushoverFailure, with(map[string]any{"priority": 2, "retry": 300, "expire": 3600, "tags": pushoverTag, "title": "SOS: app-1: myapp/http failed", "message": "expected HTTP 200, received 503\nfailing since 14:02 UTC", "monospace": 1})},
+		{"an sos failure", pushoverFailure, with(map[string]any{"priority": 2, "retry": 300, "expire": 3600, "tags": pushoverTag, "title": "SOS: app-1: myapp/http failed", "message": "expected HTTP 200, received 503\nfailing since 14:02 UTC"})},
 		// MMWatchdog gives every alert of an incident the key. The module builds the
 		// tag of a check from nothing else, so a failure without it has no
 		// tag.
-		{"an sos failure without a fleet incident key", failure, with(map[string]any{"priority": 2, "retry": 300, "expire": 3600, "title": "SOS: app-1: myapp/http failed", "message": "expected HTTP 200, received 503\nfailing since 14:02 UTC", "monospace": 1})},
-		{"a warn failure", warn, with(map[string]any{"priority": 0, "title": "Warning: app-1: myapp/http failed", "message": "expected HTTP 200, received 503\nfailing since 14:02 UTC", "monospace": 1})},
-		{"a raise to sos", raised, with(map[string]any{"priority": 2, "retry": 300, "expire": 3600, "tags": pushoverTag, "title": raised.TitleWithAlertSeverity, "message": raised.Body, "monospace": 1})},
-		{"an sos alert that MMWatchdog cannot check", cannotCheck, with(map[string]any{"priority": 2, "retry": 300, "expire": 3600, "tags": "mmwatchdog_fleet_b9ee4efcc5ba8639466c127ff2f549c4", "title": cannotCheck.TitleWithAlertSeverity, "message": cannotCheck.Body, "monospace": 1})},
+		{"an sos failure without a fleet incident key", failure, with(map[string]any{"priority": 2, "retry": 300, "expire": 3600, "title": "SOS: app-1: myapp/http failed", "message": "expected HTTP 200, received 503\nfailing since 14:02 UTC"})},
+		{"a warn failure", warn, with(map[string]any{"priority": 0, "title": "Warning: app-1: myapp/http failed", "message": "expected HTTP 200, received 503\nfailing since 14:02 UTC"})},
+		{"a raise to sos", raised, with(map[string]any{"priority": 2, "retry": 300, "expire": 3600, "tags": pushoverTag, "title": raised.TitleWithAlertSeverity, "message": raised.Body})},
+		{"an sos alert that MMWatchdog cannot check", cannotCheck, with(map[string]any{"priority": 2, "retry": 300, "expire": 3600, "tags": "mmwatchdog_fleet_b9ee4efcc5ba8639466c127ff2f549c4", "title": cannotCheck.TitleWithAlertSeverity, "message": cannotCheck.Body})},
 		// Pushover takes no message without text: the title is the message,
 		// and Pushover shows the application's name above it.
 		{"only the title", onlyTheTitle, with(map[string]any{"priority": 2, "retry": 300, "expire": 3600, "tags": pushoverTag, "message": "SOS: app-1: myapp/http failed"})},
 		{"an info notice", notice, with(map[string]any{"priority": -1, "message": "Info: app-1: Test of Pushover. Nothing is wrong."})},
 		{"an sos notice", sosNotice, with(map[string]any{"priority": 2, "retry": 300, "expire": 3600, "message": "SOS: app-1: Test of Pushover. Nothing is wrong."})},
-		{"an sos reboot notice", rebooted, with(map[string]any{"priority": 2, "retry": 300, "expire": 3600, "title": "SOS: app-1 rebooted", "message": rebooted.Body, "monospace": 1})},
-		{"a maintenance alert", maintenance, with(map[string]any{"priority": -1, "title": maintenance.TitleWithAlertSeverity, "message": maintenance.Body, "monospace": 1})},
-		{"a grouped sos failure of the hub", grouped, with(map[string]any{"priority": 2, "retry": 300, "expire": 3600, "tags": pushoverTag, "title": grouped.TitleWithAlertSeverity, "message": grouped.Body, "monospace": 1})},
-		{"a warn reminder", warnReminder, with(map[string]any{"priority": 0, "title": warnReminder.TitleWithAlertSeverity, "message": warnReminder.Body, "monospace": 1})},
+		{"an sos reboot notice", rebooted, with(map[string]any{"priority": 2, "retry": 300, "expire": 3600, "title": "SOS: app-1 rebooted", "message": rebooted.Body})},
+		{"a maintenance alert", maintenance, with(map[string]any{"priority": -1, "title": maintenance.TitleWithAlertSeverity, "message": maintenance.Body})},
+		{"a grouped sos failure of the hub", grouped, with(map[string]any{"priority": 2, "retry": 300, "expire": 3600, "tags": pushoverTag, "title": grouped.TitleWithAlertSeverity, "message": grouped.Body})},
+		{"a warn reminder", warnReminder, with(map[string]any{"priority": 0, "title": warnReminder.TitleWithAlertSeverity, "message": warnReminder.Body})},
 		// No sos alert of the incident went out, so nothing repeats.
-		{"the recovery of a warn incident", warnRecovery, with(map[string]any{"priority": 0, "title": "Resolved warning: app-1: myapp/http is ok again", "message": "HTTP 200", "monospace": 1})},
-		{"the recovery of an info incident", infoRecovery, with(map[string]any{"priority": -1, "title": "Resolved info: app-1: myapp/http is ok again", "message": "HTTP 200", "monospace": 1})},
-		// Pushover reads no formatting in a message in its monospace font,
-		// and in no title, so the text goes as it is.
-		{"awkward text", odd, with(map[string]any{"priority": 2, "retry": 300, "expire": 3600, "tags": pushoverTag, "title": "SOS: app-1: it said \"no\" & 'never'", "message": awkward, "monospace": 1})},
+		{"the recovery of a warn incident", warnRecovery, with(map[string]any{"priority": 0, "title": "Resolved warning: app-1: myapp/http is ok again", "message": "HTTP 200"})},
+		{"the recovery of an info incident", infoRecovery, with(map[string]any{"priority": -1, "title": "Resolved info: app-1: myapp/http is ok again", "message": "HTTP 200"})},
+		{"awkward text", odd, with(map[string]any{"priority": 2, "retry": 300, "expire": 3600, "tags": pushoverTag, "title": "SOS: app-1: it said \"no\" & 'never'", "message": awkward})},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			before := len(server.got())
@@ -268,14 +266,14 @@ func TestPushoverStopsTheRepeatsOfAnSosIncident(t *testing.T) {
 		stops bool
 		want  string
 	}{
-		{"a recovery", recovery, true, `{"message":"HTTP 200","monospace":1,"priority":0,"title":"Resolved SOS: app-1: myapp/http is ok again",` + secrets + `}`},
-		{"MMWatchdog can check again", canCheckAgain, true, `{"message":"MMWatchdog can run the check again","monospace":1,"priority":0,"title":"Resolved SOS: app-1: MMWatchdog can check myapp/http again",` + secrets + `}`},
-		{"an incident closed without recovery", retired, true, `{"message":"the check was removed from the configuration; MMWatchdog does not know whether the problem is fixed","monospace":1,"priority":0,"title":"Closed SOS: app-1: myapp/http incident closed, maybe not fixed",` + secrets + `}`},
+		{"a recovery", recovery, true, `{"message":"HTTP 200","priority":0,"title":"Resolved SOS: app-1: myapp/http is ok again",` + secrets + `}`},
+		{"MMWatchdog can check again", canCheckAgain, true, `{"message":"MMWatchdog can run the check again","priority":0,"title":"Resolved SOS: app-1: MMWatchdog can check myapp/http again",` + secrets + `}`},
+		{"an incident closed without recovery", retired, true, `{"message":"the check was removed from the configuration; MMWatchdog does not know whether the problem is fixed","priority":0,"title":"Closed SOS: app-1: myapp/http incident closed, maybe not fixed",` + secrets + `}`},
 		{"a recovery, only the title", recoveryOnlyTheTitle, true, `{"message":"Resolved SOS: app-1: myapp/http is ok again","priority":0,` + secrets + `}`},
-		{"the closing alert of several nodes", severalNodes, true, `{"message":"myapp/http is ok on every node again (was failing on app-2, app-3)","monospace":1,"priority":0,"title":"Resolved SOS: myapp/http is ok on every node again",` + secrets + `}`},
-		{"the closing alert to a destination that got only warn", onlyWarnAtWarn, false, `{"message":"HTTP 200","monospace":1,"priority":0,"title":"Resolved warning: app-1: myapp/http is ok again",` + secrets + `}`},
-		{"a node's own recovery that reached sos, to a destination that got only warn", onlyWarnSentHere, false, `{"message":"HTTP 200","monospace":1,"priority":0,"title":"Resolved SOS: app-1: myapp/http is ok again",` + secrets + `}`},
-		{"a reminder for one destination", reminder, false, `{"expire":3600,"message":"myapp/http still failing since 14:02 UTC; latest result: expected HTTP 200, received 503","monospace":1,"priority":2,"retry":300,"tags":"` + pushoverTag + `","title":"SOS: app-1: myapp/http still failing",` + secrets + `}`},
+		{"the closing alert of several nodes", severalNodes, true, `{"message":"myapp/http is ok on every node again (was failing on app-2, app-3)","priority":0,"title":"Resolved SOS: myapp/http is ok on every node again",` + secrets + `}`},
+		{"the closing alert to a destination that got only warn", onlyWarnAtWarn, false, `{"message":"HTTP 200","priority":0,"title":"Resolved warning: app-1: myapp/http is ok again",` + secrets + `}`},
+		{"a node's own recovery that reached sos, to a destination that got only warn", onlyWarnSentHere, false, `{"message":"HTTP 200","priority":0,"title":"Resolved SOS: app-1: myapp/http is ok again",` + secrets + `}`},
+		{"a reminder for one destination", reminder, false, `{"expire":3600,"message":"myapp/http still failing since 14:02 UTC; latest result: expected HTTP 200, received 503","priority":2,"retry":300,"tags":"` + pushoverTag + `","title":"SOS: app-1: myapp/http still failing",` + secrets + `}`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			before := len(server.got())

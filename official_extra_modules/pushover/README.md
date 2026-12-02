@@ -255,13 +255,9 @@ More about the message:
   without a body, send the title as the message, and Pushover shows the
   application's name above it, such as `MMWatchdog`. Pushover takes no message
   without text.
-- **The body is in Pushover's monospace font,** which shows the output of a
-  check with its columns, as it is. Pushover reads no formatting in such a
-  message, so `<b>`, `*`, and `_` in the output of a check stay those
-  characters. A web address in the body becomes a link that the person can
-  tap. The notification on the lock screen shows the text in the device's
-  ordinary font; the app shows the monospace font when the person opens the
-  message.
+- **The body uses Pushover's default proportional font,** so plain-English alert
+  bodies read cleanly on phones without formatting markup. A web address in the
+  body becomes a link that the person can tap.
 - **Nobody is mentioned.** A message reaches the person or every member of
   the delivery group, whatever the text says.
 - **A message has at most 1,024 characters, and a title at most 250,** the
@@ -639,10 +635,8 @@ and Pushover's rate limits ([validation record](../../docs/changing-mmwatchdog/v
   a person who is no longer alerted.
 - **The recovery is a message of its own, at normal priority.** A person who
   heard the repeats should also read that the incident is over.
-- **The body is in the monospace font.** The alert body preserves the
-  check output's columns, and Pushover reads no formatting in the alert
-  body. Pushover's HTML would need every `<` of a check's output written
-  another way.
+- **The body uses the default proportional font.** Plain-English alert bodies
+  read cleanly on phones without monospace wrapping or HTML escaping.
 - **MMWatchdog writes the title and body. The module copies the title and
   body into Pushover's corresponding message fields.** An
   alert reads the same in Pushover, in an email, and in MMHotline, and no

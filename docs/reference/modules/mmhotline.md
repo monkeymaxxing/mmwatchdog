@@ -203,6 +203,7 @@ times longer.
 | MMWatchdog event | MMHotline severity | Incident key |
 | --- | --- | --- |
 | `failed`, `cannot_check` | The incident's `alert_severity`. On the MMWatchdog fleet hub, the highest severity among open MMWatchdog incidents sharing the key | The alert's 32-digit `fleet_incident_key`, shared within one fleet and scoped by node name on a standalone node |
+| `event_occurred` | The event check's `alert_severity` | None for `info` and `warn`; the check's scoped incident key for `sos` so repeated bursts attach to the open SOS until a person resolves it |
 | `failure_alert_severity_raised`, `cannot_check_alert_severity_raised` | The incident's `alert_severity`, or on the fleet hub, the highest severity among open MMWatchdog incidents sharing the key. A new alert whose title ends `, now SOS` | The incident key used for the original failure or cannot-check alert |
 | `recovered`, `can_check_again`, `closed_without_recovery` | `resolved-` and the highest severity sent for the key since its last resolution, such as `resolved-sos` | The incident key used for the original failure or cannot-check alert |
 | `maintenance_on`, `maintenance_off` | `info` | None |

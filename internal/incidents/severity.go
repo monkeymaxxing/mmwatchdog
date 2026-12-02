@@ -66,6 +66,9 @@ func (s *CheckState) RaiseAfterTime(now time.Time, suppressed bool) []checksanda
 		{&s.FailureIncident, checksandalerts.FailureIncidentEvents, s.FailingSince, RaiseMessage(about+" has been failing for "+string(after), "sos", setting)}, //nolint:nilaway // Runtime and snapshot checks are allocated from the same definitions; startup and locked updates keep both maps paired.
 		{&s.CannotCheckIncident, checksandalerts.CannotCheckIncidentEvents, s.UnknownSince, RaiseMessage("MMWatchdog has not been able to run "+about+" for "+string(after), "sos", setting)},
 	} {
+		if s.OneShotEvent && track.t == &s.FailureIncident {
+			continue
+		}
 		// State without the start, such as a fleet check after the hub
 		// started, counts from the opening of the incident.
 		since := track.since
@@ -90,7 +93,10 @@ func (s *CheckState) RaiseAfterTime(now time.Time, suppressed bool) []checksanda
 func (s *CheckState) RaiseToPolicy(now time.Time, suppressed bool) []checksandalerts.Event {
 	severity := s.AlertSeveritySettings.AlertSeverity
 	message := RaiseMessage("the check's alert_severity was changed to "+severity+" in the configuration", severity, "")
-	events := s.Raise(&s.FailureIncident, checksandalerts.FailureIncidentEvents, severity, message, now, suppressed)
+	events := []checksandalerts.Event{}
+	if !s.OneShotEvent {
+		events = s.Raise(&s.FailureIncident, checksandalerts.FailureIncidentEvents, severity, message, now, suppressed)
+	}
 	events = append(events, s.Raise(&s.CannotCheckIncident, checksandalerts.CannotCheckIncidentEvents, severity, message, now, suppressed)...) //nolint:nilaway // Runtime and snapshot checks are allocated from the same definitions; startup and locked updates keep both maps paired.
 	for _, unit := range s.FindingStates() {
 		events = append(events, unit.RaiseToPolicy(now, suppressed)...)

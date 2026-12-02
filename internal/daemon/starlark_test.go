@@ -64,8 +64,8 @@ func TestAStarlarkScriptIsACheck(t *testing.T) {
 		status, message string
 	}{
 		{"780\n", nil, "ok", "780 queued jobs"},
-		{"780\n", map[string]float64{"queued_jobs": 1000}, "ok", "queued_jobs is 780 (fails above 1000); the module reported: 780 queued jobs"},
-		{"780\n", map[string]float64{"queued_jobs": 500}, "failed", "queued_jobs is 780 (fails above 500); the module reported: 780 queued jobs"},
+		{"780\n", map[string]float64{"queued_jobs": 1000}, "ok", "Queued jobs is 780 (limit: 1000); the module reported: 780 queued jobs"},
+		{"780\n", map[string]float64{"queued_jobs": 500}, "failed", "Queued jobs is 780 (limit: 500); the module reported: 780 queued jobs"},
 		{"many\n", map[string]float64{"queued_jobs": 500}, "unknown", "the queue file does not hold a whole number"},
 		{"", nil, "unknown", "MMWatchdog cannot read the queue file: open " + queue + ": no such file or directory"},
 	} {
