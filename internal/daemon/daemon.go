@@ -660,7 +660,7 @@ func (d *Daemon) Run(ctx context.Context) error {
 		go func() { errorsCh <- hs.Serve(l) }()
 	}
 	if d.hub != nil {
-		l, e := tls.Listen("tcp", d.config.FleetHubRole.ListenOnAddress, &tls.Config{MinVersion: tls.VersionTLS12, Certificates: []tls.Certificate{d.hub.Cert}})
+		l, e := tls.Listen("tcp", d.config.FleetHubRole.ListenOnAddress, &tls.Config{MinVersion: tls.VersionTLS13, Certificates: []tls.Certificate{d.hub.Cert}})
 		if e != nil {
 			return e
 		}

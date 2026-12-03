@@ -144,7 +144,7 @@ func JoinHub(ctx context.Context, client *http.Client, code JoinCode, name strin
 // PinnedClient trusts only the hub certificate the join code names; no
 // certificate authority is involved.
 func PinnedClient(fingerprint string) *http.Client {
-	tr := &http.Transport{TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS12, InsecureSkipVerify: true,
+	tr := &http.Transport{TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS13, InsecureSkipVerify: true,
 		VerifyConnection: func(cs tls.ConnectionState) error {
 			if len(cs.PeerCertificates) > 0 {
 				sum := sha256.Sum256(cs.PeerCertificates[0].Raw)

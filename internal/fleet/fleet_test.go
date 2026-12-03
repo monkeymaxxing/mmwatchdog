@@ -1,8 +1,12 @@
 package fleet_test
 
 import (
+	"crypto/sha256"
+	"crypto/tls"
+	"encoding/hex"
 	"encoding/json"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -105,5 +109,51 @@ func TestHubViewSetsSilenceAlertSeverityOnlyForSilentNodes(t *testing.T) {
 	}
 	if byName["sos-node"].State != "silent" || byName["sos-node"].SilenceAlertSeverity != "sos" {
 		t.Fatalf("sos-node: %+v", byName["sos-node"])
+	}
+}
+
+func TestPinnedClientRequiresTLS13(t *testing.T) {
+	t.Parallel()
+	h, err := fleet.OpenHub(t.TempDir(), "hub.test:8445", "util", 30*time.Second, config.DefaultHubLimits, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { h.Close() })
+	sum := sha256.Sum256(h.Cert.Certificate[0])
+	fp := hex.EncodeToString(sum[:])
+
+	tls12Only := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+	tls12Only.TLS = &tls.Config{
+		MinVersion:   tls.VersionTLS12,
+		MaxVersion:   tls.VersionTLS12,
+		Certificates: []tls.Certificate{h.Cert},
+	}
+	tls12Only.StartTLS()
+	t.Cleanup(tls12Only.Close)
+
+	client := fleet.PinnedClient(fp)
+	if _, err := client.Get(tls12Only.URL); err == nil {
+		t.Fatal("PinnedClient accepted a TLS 1.2-only server")
+	}
+
+	tls13Server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+	tls13Server.TLS = &tls.Config{
+		MinVersion:   tls.VersionTLS13,
+		Certificates: []tls.Certificate{h.Cert},
+	}
+	tls13Server.StartTLS()
+	t.Cleanup(tls13Server.Close)
+
+	resp, err := client.Get(tls13Server.URL)
+	if err != nil {
+		t.Fatalf("PinnedClient rejected a TLS 1.3 server: %v", err)
+	}
+	resp.Body.Close()
+	if resp.TLS == nil || resp.TLS.Version != tls.VersionTLS13 {
+		t.Fatalf("negotiated TLS version = %v, want TLS 1.3", resp.TLS)
 	}
 }
