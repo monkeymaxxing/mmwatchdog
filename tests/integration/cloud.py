@@ -19,7 +19,15 @@ import testenv
 
 ROOT = testenv.root()
 STATE = ROOT / 'remote.json'
-SSH_IDENTITY = Path.home() / '.ssh/id_rsa'
+def local_ssh_identity():
+    for name in ('id_ed25519', 'id_rsa'):
+        candidate = Path.home() / '.ssh' / name
+        if candidate.exists() or candidate.with_suffix('.pub').exists():
+            return candidate
+    return Path.home() / '.ssh/id_ed25519'
+
+
+SSH_IDENTITY = local_ssh_identity()
 # Hetzner's image of each of all.py's TARGET_DISTRIBUTIONS for AMD64 (x86)
 # servers, and for ARM64 servers. The server type's architecture chooses
 # between them.
@@ -89,7 +97,7 @@ def registered_ssh_key_id():
         raise RuntimeError('MMWATCHDOG_TEST_HETZNER_SSH_KEY_NAME must name exactly one registered SSH key in the Hetzner Cloud test project')
     public = SSH_IDENTITY.with_suffix('.pub')
     if public.exists() and keys[0]['public_key'].split()[:2] != public.read_text().split()[:2]:
-        raise RuntimeError('the SSH key that MMWATCHDOG_TEST_HETZNER_SSH_KEY_NAME names must match ~/.ssh/id_rsa.pub on this machine')
+        raise RuntimeError(f'the SSH key that MMWATCHDOG_TEST_HETZNER_SSH_KEY_NAME names must match ~/.ssh/{public.name} on this machine')
     return keys[0]['id']
 
 
