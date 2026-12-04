@@ -52,14 +52,15 @@ A proposal is easiest to accept when it:
 
 - changes one thing, and says why;
 - includes a test that fails without the change, where one is possible;
-- uses the terms of the [glossary](AGENTS.md#public-terminology) and follows
+- uses the terms of the [glossary](docs/changing-mmwatchdog/glossary.md) and follows
   the [rules for names that users read](docs/changing-mmwatchdog/design/README.md#ai-authors-human-readers).
 
 ## Where the rules for changes live
 
 | Document | What the document gives you |
 |---|---|
-| [`AGENTS.md`](AGENTS.md) | MMWatchdog's glossary and the compatibility rules between releases, for people and coding agents alike |
+| [`AGENTS.md`](AGENTS.md) | The compatibility rules between releases and links to the guides, for people and coding agents alike |
+| [Glossary](docs/changing-mmwatchdog/glossary.md) | MMWatchdog's public terms and their exact meanings |
 | [Documentation map](docs/changing-mmwatchdog/documentation-map.md) | Which document owns each fact, and what else to update when something changes |
 | [Acceptance contracts](docs/changing-mmwatchdog/acceptance.md) | What MMWatchdog must get right, and the tests that prove MMWatchdog meets the requirements |
 | [Implementation rules](docs/changing-mmwatchdog/implementation-rules.md) | The rules for MMWatchdog's own code |

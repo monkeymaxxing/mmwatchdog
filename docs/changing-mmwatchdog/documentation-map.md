@@ -42,9 +42,9 @@ coding agents alike.
   fails, and links to the guides.
   The table under "The Monkeymaxxing tools" is the same in the README of
   every Monkeymaxxing tool. Change the table in all of them together.
-- [`AGENTS.md`](../../AGENTS.md) is for coding agents: MMWatchdog's glossary, the
-  compatibility rules between releases, the reference projects and what may be taken from
-  them, and links to this map and the other guides.
+- [`AGENTS.md`](../../AGENTS.md) is for coding agents: the compatibility rules
+  between releases, the reference projects and what may be taken from them, and
+  links to the [glossary](glossary.md), this map, and the other guides.
 - [`CONTRIBUTING.md`](../../CONTRIBUTING.md) is for people outside the project:
   how a bug report, an idea, or a pull request becomes a change to
   MMWatchdog.
@@ -65,6 +65,7 @@ coding agents alike.
 | [Release plan](design/README.md) | Product principles, the Monkeymaxxing requirements, what release 1 contains, the status of each feature, the remaining work, and the open decisions. | The maintainers, and anyone who changes MMWatchdog |
 | The design documents in [`design/`](design/README.md#design-map) | The design that spans modules: check groups and checks, recovery and maintenance, alerts, the fleet, and operation. | Anyone who changes MMWatchdog |
 | [Acceptance contracts](acceptance.md) | What MMWatchdog must get right, and the tests that prove it. | A reviewer |
+| [Glossary](glossary.md) | MMWatchdog's public terms and their exact meanings for configuration, CLI output, JSON, and documentation. | Contributors and coding agents |
 | [Code map](code-map.md) | Where each part of MMWatchdog lives in the code: the seven packages and their import direction, the files to start from for each topic, which goroutines run, and a reading path for a first reading. | Anyone who changes MMWatchdog's code |
 | [Implementation rules](implementation-rules.md) | The rules for MMWatchdog's own code, among them where a new core module's code goes, and MMWatchdog's Go dependencies with their pruned copies in `third_party/`. | Anyone who changes MMWatchdog's code |
 | [Testing guide](testing.md) | The test commands, which tests run at which level, and where the suites run. The coverage index covers real-world Monit work. | Anyone who runs tests |
@@ -143,8 +144,8 @@ has two or three examples.
 
 ### How to write a page
 
-- Follow the lab's writing rules and use the terms of MMWatchdog's glossary in
-  [`AGENTS.md`](../../AGENTS.md#public-terminology).
+- Follow the lab's writing rules and use the terms of the
+  [MMWatchdog glossary](glossary.md).
 - Write each example as a whole configuration file: a check group file that
   starts with the comment `# /etc/mmwatchdog/check_groups/<name>.yml` and the key
   `check_groups`, or an alert destinations file that starts with the comment
@@ -193,7 +194,7 @@ change. When you change a module, check each shared section that its page links 
 | An official extra module | The official extra module's `README.md` and `module_description.yml`, and the status table of the [release plan](design/README.md#status). |
 | A command or an option of `mmwatchdog` | The command's section in the [Commands reference](../reference/commands.md), and the [command reference](design/operation.md#command-reference). |
 | A setting of `mmwatchdog_node_settings.yml`, a check group, or `alert_destinations.yml` | The section of the [Configuration files reference](../reference/configuration-files.md) that owns the changed node setting, check group, or alert destination setting. The design document that owns the design of the changed setting or check group. |
-| A term of the glossary | The glossary in [`AGENTS.md`](../../AGENTS.md#public-terminology), then every document and page that uses the old term. |
+| A term of the glossary | The [glossary](glossary.md), then every document and page that uses the old term. |
 | A heading that other documents link to | The links. The link test names each broken link. |
 | A test result, or the size of the `mmwatchdog` program | The [validation record](validation.md). |
 | A test command or the test harness | The [testing guide](testing.md). |

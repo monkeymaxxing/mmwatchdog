@@ -35,11 +35,11 @@ restriction needs no review:
 - A package exports what the packages above it and the tests use. A name
   used only by tests is exported too. Examples include `Store.DB`,
   `MeasurementHistory.DB`, and `Hub.DB`, the database handles used to inject
-  storage failures. Code outside `store` and `fleet` does not
-  use the database handles, although the compiler permits access. The rules
-  for the node's database ([two commit paths](#two-commit-paths)) and for
-  the hub's database ([fleet store commits](#fleet-store-commits)) hold by
-  review.
+  storage failures. Code outside `store` and `fleet` does not use the
+  database handles (`internal/store/db_handle_access_test.go` enforces this
+  in `go test`). The rules for the node's database ([two commit paths](#two-commit-paths))
+  and for the hub's database ([fleet store commits](#fleet-store-commits))
+  hold by review.
 
 ## Go dependencies
 
