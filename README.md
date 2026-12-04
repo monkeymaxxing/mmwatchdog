@@ -198,8 +198,8 @@ differs in these ways:
   email, and reaches another destination through a script that you write.
   MMWatchdog delivers to email, a webhook, Slack, Telegram, [Discord](https://discord.com/),
   [Mattermost](https://mattermost.com/), and [Pushover](https://pushover.net/) today, and your coding agent can
-  [add another destination](docs/reference/writing-modules.md) as a module of your
-  own.
+  [write a custom alert destination](docs/how-to/write-your-own-check-or-destination.md)
+  for any other service.
 - **The fleet view is part of the same program.** Viewing multiple Monit servers requires [M/Monit](https://mmonit.com/), a separate paid product. In MMWatchdog,
   one node takes the fleet hub role.
 - **YAML, with names that say what happens.** Monit has a configuration
@@ -258,36 +258,42 @@ yours instead. Each has a limit on attempts, so MMWatchdog does not restart
 a broken service forever. A restart is only an attempt: the alert closes
 when the check is healthy again, not when the restart finishes.
 
-### The common checks are built in
+### Built-in checks and alert destinations
 
-More than 40 **core modules** are built into MMWatchdog and cover the
-common checks:
+45 **built-in checks** and 9 **built-in alert destinations** ship with
+MMWatchdog:
 
-- **Services:** systemd units, HTTP, TCP, TLS certificates, DNS, and mail
-  servers.
-- **Data:** PostgreSQL, MySQL and MariaDB, Redis, memcached, [SQLite](https://sqlite.org/), and
-  backups made with pgBackRest.
-- **The server:** CPU, memory, disks, filesystems, network interfaces,
-  temperature, and the clock.
+- **Services:** systemd units, HTTP, TCP, TLS certificates, DNS, Apache, and
+  mail servers.
+- **Data:** PostgreSQL, MySQL and MariaDB, MongoDB, Redis, memcached,
+  [SQLite](https://sqlite.org/), and backups made with pgBackRest.
+- **The server:** CPU, memory, disks, filesystems, ZFS pools, network
+  interfaces, temperature, and the clock.
 - **Security:** waiting security updates, a needed reboot, and the end of a
   distribution release's security support.
   [Limits on each distribution](docs/reference/limits-on-each-distribution.md) says
   which of these checks work on which distribution.
 - **Everything else:** files, log lines, Docker containers, and a `shell`
   check that runs a script of yours.
+- **Alert destinations:** email, webhook, system log, MMHotline, Slack,
+  Telegram, Discord, Mattermost, and Pushover.
 
-Eight **official extra modules** ship with MMWatchdog: five alert
-destinations (Slack, Telegram, Discord, Mattermost, and Pushover) and three
-checks (MongoDB, ZFS, and Apache). The
-[module pages](docs/reference/modules/README.md) list every module of both kinds.
+The [module pages](docs/reference/modules/README.md) list every built-in check
+and alert destination.
 
-### Your agent can write a missing module
+### Your agent can write a custom check or alert destination
 
-When no module fits, your agent can write one for your project in [Starlark](https://github.com/bazelbuild/starlark),
-a language that reads like Python. A module of your own can be a check or
-an alert destination. `mmwatchdog validate` checks each use of your module
-against the inputs that the module declares.
-[Writing modules reference](docs/reference/writing-modules.md) is the guide your agent follows.
+When no built-in check or alert destination fits, your agent can write a
+**custom check or alert destination** for your project in
+[Starlark](https://github.com/bazelbuild/starlark), a language that reads like
+Python, or as an executable in any language. MMWatchdog packages each check and
+alert destination as a **module**, so your custom modules work the same way as
+built-in ones and `mmwatchdog validate` checks each use against the inputs that
+the module declares.
+[Write your own check or destination](docs/how-to/write-your-own-check-or-destination.md)
+is the step-by-step guide, and
+[Writing modules reference](docs/reference/writing-modules.md) lists every
+field and primitive.
 
 ### A scheduled job can report in
 
@@ -607,7 +613,8 @@ check before moving on. Use one server first, then the rest.
   alert path, give your recommendation and a one-line reason, so that the
   person can say yes.
 - Look up each module with `mmwatchdog describe-module NAME` before using
-  it. Use a core module when one fits. Use `shell` for a short script.
+  it. Use a built-in check or alert destination when one fits. Use `shell` for
+  a short script.
 - Give each check a name that says what is healthy, such as
   `health_page_answers`, because the name appears in every alert.
 - Never put a secret's value in a plain project file, a command line, or

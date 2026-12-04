@@ -28,7 +28,8 @@ that a test alert arrives.
 - A **module** is the code that does the work of one check or of one alert
   destination, such as `http` or `slack`. A check or a destination names
   exactly one module, and writes the module's **inputs** below the name.
-- A **module of the project's own** is a directory in the project's
+- A **custom module** (which MMWatchdog's command output also calls a **module
+  of the project's own**) is a directory in the project's
   `mmwatchdog_external_modules/`, named after the module. Each deploy
   installs the directory on the node.
 - A **Starlark script** is the usual form of such a module: `module.star`,

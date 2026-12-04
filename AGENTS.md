@@ -72,12 +72,12 @@ for users.
 | node group | A named selection of nodes (`this_node_is_in_node_groups`). Never write the bare word "group", because "group" could mean a check group or a node group. |
 | validation warning | A remark about a valid configuration that will probably not do what its author expects. `mmwatchdog validate` and `mmwatchdog reload` print validation warnings. A validation warning never makes the configuration invalid. |
 | validation error | A fault that makes the configuration invalid. |
-| module | The code that does the work of one check or of one alert destination. A check or a destination names exactly one module, by the module's name, such as `http` or `slack`. |
+| module | The code that does the work of one check or of one alert destination. A check or a destination names exactly one module, by the module's name, such as `http` or `slack`. In user overviews, speak in terms of **built-in checks and alert destinations** and **custom checks and alert destinations**, noting once that MMWatchdog packages each one as a module. |
 | inputs | What a check or a destination writes below the name of its module. |
 | kind | Where a module comes from: core, official extra, or the project's own. Never write "kind" for the module of a check. |
-| core module | A module that is built into the `mmwatchdog` program. |
-| official extra module | A Starlark script that the MMWatchdog project writes and keeps in `official_extra_modules/` of the MMWatchdog repository and of every release. |
-| module of the project's own | A Starlark script or an executable that the people who run MMWatchdog write, in `mmwatchdog_external_modules/` of their deployment project. |
+| core module | A built-in module that is compiled into the `mmwatchdog` program. |
+| official extra module | A built-in module written in Starlark that the MMWatchdog project writes and keeps in `official_extra_modules/` of the MMWatchdog repository and of every release. |
+| custom module | A Starlark script or an executable that the people who run MMWatchdog write, in `mmwatchdog_external_modules/` of their deployment project. MMWatchdog's CLI output and detailed reference docs also call it a **module of the project's own**. |
 | destination module | A module that delivers alerts. |
 | primitive | One of the functions through which every module reads the node, such as `read_file`, `run_command`, and `http_request`. |
 | module description | What a module's inputs, measurements, and examples are. A core module's description is built into the `mmwatchdog` program. Every module that is not core has the file `module_description.yml`. |
