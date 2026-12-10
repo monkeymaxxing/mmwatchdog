@@ -368,7 +368,7 @@ func TestRemindersGoThroughTheHub(t *testing.T) {
 	hub.alertGroups.Window = time.Hour
 	runWorker(t, hub)
 	got := oncall.wait(t, 2)
-	want := "app/shell still failing since " + opened.Format("15:04 UTC") + "; latest result: expected 200, received 503"
+	want := "app/shell still failing since " + checksandalerts.ClockTime(opened, opened.Add(time.Hour)) + "; latest result: expected 200, received 503"
 	if got[0].Type != "failed" || got[1].Type != "reminder" || got[1].Destination != "oncall" || got[1].Node != "app-1" || got[1].Message != want || got[1].Incident != got[0].Incident {
 		t.Fatalf("delivered %+v", got)
 	}

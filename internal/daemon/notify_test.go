@@ -457,7 +457,7 @@ func TestRemindersRepeatOpenIncidents(t *testing.T) {
 	}
 	schedule(t0.Add(59*time.Minute), 0)
 	first := schedule(t0.Add(time.Hour), 1)[0]
-	want := "backup/heartbeat still failing since " + t0.Format("15:04 UTC") + "; latest result: " + st.Last.Message
+	want := "backup/heartbeat still failing since " + checksandalerts.ClockTime(t0, t0.Add(time.Hour)) + "; latest result: " + st.Last.Message
 	if first.Destination != "oncall" || first.Incident != failed.Incident || first.Evidence == nil || first.Evidence.Incident != failed.Incident ||
 		first.ID == failed.ID || first.Message != want || !first.At.Equal(t0.Add(time.Hour)) {
 		t.Fatalf("reminder %+v", first)
