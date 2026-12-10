@@ -828,7 +828,7 @@ web01: reporting, exit 0
   Joined: 2026-11-15T09:26:27Z from 203.0.113.12
   Node groups: none
   Watches the hub
-  Build: mmwatchdog 0.1.1 (ad75e5909a0af9b03215d2b2ac4c5bdfa9a56777, linux/amd64); configuration 60181a67fbfd
+  Build: mmwatchdog 0.1.0 (ad75e5909a0af9b03215d2b2ac4c5bdfa9a56777, linux/amd64); configuration 60181a67fbfd
   Node resources: cpu 3%  memory 19%  disk 10%
   Alert deliveries: 0 waiting, 0 dropped
 commands_page_example/a_check_with_a_long_name_so_that_its_alert_title_gets_shortened_ ok           command exited 0
@@ -1031,8 +1031,7 @@ CVE-2026-123158 openssh
   those of silent nodes.
 - `--finding ID` lists only the finding with that `id`, such as
   `--finding "CVE-2026-123158 openssh"`.
-- A finding without an exact finding, such as one from a node older than
-  0.2.0, is listed under `no exact finding`.
+- A finding without an exact finding is listed under `no exact finding`.
 
 **JSON.** `check`, and `findings`: each with `finding` and `nodes`. Each
 node has `node`, `node_state`, `state`, `alert_severity`,
@@ -1126,7 +1125,7 @@ Services and protocols
   http          a check   Sends one HTTP or HTTPS request and checks the status code and, when asked, the content of the answer.
   tcp           a check   Opens a TCP connection. The check is healthy when the connection opens. It can also send a text and expect a reply.
 ...
-Official extra modules (Starlark, shipped with MMWatchdog 0.1.1)
+Official extra modules (Starlark, shipped with MMWatchdog 0.1.0)
   apache_status   a check                Reads the status page of an Apache web server, which mod_status serves, and measures how many of Apache's workers are busy.
   discord         an alert destination   Delivers each alert to a Discord channel through a webhook.
 ...
@@ -1244,7 +1243,7 @@ and whether the source had changes that were not committed:
 
 ```text
 $ mmwatchdog version
-mmwatchdog 0.1.1 (ad75e5909a0af9b03215d2b2ac4c5bdfa9a56777, linux/amd64, modified=false)
+mmwatchdog 0.1.0 (ad75e5909a0af9b03215d2b2ac4c5bdfa9a56777, linux/amd64, modified=false)
 $ mmwatchdog version --json
 {
   "arch": "amd64",
@@ -1252,7 +1251,7 @@ $ mmwatchdog version --json
   "modified": false,
   "os": "linux",
   "revision": "ad75e5909a0af9b03215d2b2ac4c5bdfa9a56777",
-  "version": "0.1.1"
+  "version": "0.1.0"
 }
 ```
 

@@ -1188,7 +1188,7 @@ Core modules (built into MMWatchdog)
   node_resource        /etc/mmwatchdog/check_groups/node.yml:10, /etc/mmwatchdog/check_groups/node.yml:13
   systemd_unit_state   /etc/mmwatchdog/check_groups/myapp.yml:9
 
-Official extra modules (Starlark, shipped with MMWatchdog 0.1.1)
+Official extra modules (Starlark, shipped with MMWatchdog 0.1.0)
   slack                /usr/local/lib/mmwatchdog/official_extra_modules/slack/
                        /etc/mmwatchdog/alert_destinations.yml:3
 

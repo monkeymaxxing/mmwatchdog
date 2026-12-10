@@ -11,7 +11,7 @@ you name, such as email or [Slack](https://slack.com/).
 > [!NOTE]
 > **This is an alpha version.** MMWatchdog watches our own servers every day. The names of some checks and settings may still change between versions. If an alert was unclear, or the setup lost you somewhere, please tell us: [how to report it](CONTRIBUTING.md). Thanks!
 
-Your coding agent, such as [Claude](https://claude.com/claude-code) or [Codex](https://openai.com/codex/), can write the YAML files
+Your coding agent, such as [Claude](https://claude.com/claude-code), [Codex](https://openai.com/codex/), [Gemini](https://geminicli.com/), or [Grok](https://x.ai/), can write the YAML files
 and run the commands, or you can do both yourself. You don't need to have
 used a monitoring tool before. If you have used
 [Monit](https://mmonit.com/monit/), much of MMWatchdog will be familiar, and

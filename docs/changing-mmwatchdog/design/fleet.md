@@ -743,8 +743,8 @@ one of two ways:
   exact finding gets one alert across the fleet, however long the nodes
   take to report it ([one alert per exact finding](#one-alert-per-exact-finding)).
 - **Within one minute**, for every other alert: a check without findings,
-  a finding without an exact finding (also every finding from a node older
-  than 0.2.0), a `cannot check` incident, a silence alert, a maintenance
+  a finding without an exact finding (including any finding from an older
+  node that does not send exact findings), a `cannot check` incident, a silence alert, a maintenance
   alert, and a reboot. The rest of this section describes grouping within
   one minute.
 
@@ -893,14 +893,15 @@ For one destination and one key:
    exact finding keeps its node's own reminders, so no node is reminded of
    twice.
    Each node incident in a node status report carries this eligibility as
-   `reminder_eligible`. A node of 0.2.0 makes no reminders of such a key
+   `reminder_eligible`. A joined node makes no reminders of such a key
    while its latest report reached the hub, and makes its own only while
    it delivers without the hub. The hub drops a node's reminder only when
    its own reminder covers the node's incident: the set of the destination
    that the reminder names holds the incident open, grouped by exact
    finding, and the hub keeps a reminder schedule of the key for that
    destination. Any other reminder goes on, such as one of an incident
-   without an exact finding, from a node older than 0.2.0 or from a module
+   without an exact finding, from an older node that does not send exact
+   findings or from a module
    that could not name the cause, routed to a destination where only other
    nodes' incidents of the key have an exact finding.
 
@@ -1772,10 +1773,10 @@ destinations:
   `mmhotline_alert_source_id` must differ from the destination's own.
 - The block reaches the joined nodes in the fleet settings, like the main
   signing secret. It is left out of the fleet settings' fingerprint when it
-  is not set, so fleets without it are unaffected. A fleet that sets it
-  needs 0.2.0 on every joined node, because an older node refuses the
-  changed fleet settings. `mmwatchdog validate` on the hub warns while a
-  joined node reports an older version.
+  is not set, so fleets without it are unaffected. Every joined node must
+  support this setting, because an older node refuses the changed fleet
+  settings. `mmwatchdog validate` on the hub warns while a joined node
+  reports an older version.
 - MMHotline matches an incident by alert source and key. So once the hub
   has settled a node's direct send of a key under the second source, it
   sends every further alert of that key under the second source, until
@@ -1791,8 +1792,8 @@ destinations:
   source changes before the node's report reaches the hub, the closing
   alert goes under the old source while the destination still has it,
   such as its second source; otherwise it is a delivery gap and a
-  validation warning, as for a removed second source. A 0.1.x node's
-  record names no source; the hub takes it as the destination's own.
+  validation warning, as for a removed second source. An older node
+  record that names no source is taken by the hub as the destination's own.
 - Check-ins go on the hub's source only, because MMHotline never expects
   check-ins from a source that has never sent one.
 - A resolution on the second source ends MMHotline's one-hour merge window
@@ -1823,7 +1824,7 @@ set_aside_findings:
 
 - **The file is on the hub only.** A joined node and a standalone node
   refuse it. It is not part of the fleet settings, so joined nodes never
-  get it, and nodes older than 0.2.0 are not affected.
+  get it, and older nodes are not affected.
 - **Every field of an entry is required and nonempty.** A missing field is
   a validation error. `set_aside_findings: []` is valid and sets nothing
   aside. There is no entry for a whole check, and no entry without an

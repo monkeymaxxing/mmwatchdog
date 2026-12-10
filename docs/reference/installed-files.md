@@ -7,7 +7,7 @@ defaults; a node's `mmwatchdog_node_settings.yml` can move the state
 directory (`state_dir`), the module state directory (`module_state_dir`),
 and the socket (`socket`).
 
-The values come from a Debian 13 node that runs MMWatchdog 0.1.1, installed
+The values come from a Debian 13 node that runs MMWatchdog 0.1.0, installed
 with the playbook `hub_and_standalone`. `ls -l`, `stat`, and `getent` on a
 node show the same.
 

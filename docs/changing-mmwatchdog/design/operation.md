@@ -275,7 +275,7 @@ and asks for an address that every node reaches
 | A check's alert title would be longer than 120 characters | Validation warning naming the check and the length of its title. A title starts with the node's name, so `mmwatchdog validate` uses the name of the machine it runs on | [Title and body](alerts.md#title-and-body) |
 | A systemd unit has its own `systemd_unit_state` check and is missing from `systemd_units_to_ignore` | Validation warning naming the unit: a failure of the unit would send two alerts | [`every_systemd_unit`](../../reference/modules/every_systemd_unit.md) |
 | A fleet hub's `mmhotline` destination has a loopback `mmhotline_url` | Validation warning; joined nodes need an address that every node reaches for direct delivery | [`mmhotline`](../../reference/modules/mmhotline.md#errors-and-what-they-mean) |
-| A fleet hub's `mmhotline` destination states `alert_source_for_nodes_sending_without_the_hub` while a joined node reports a version older than 0.2.0 | Validation warning naming the nodes: an older node refuses the changed fleet settings until it runs 0.2.0 | [MMHotline in a fleet](fleet.md#mmhotline-in-a-fleet) |
+| A fleet hub's `mmhotline` destination states `alert_source_for_nodes_sending_without_the_hub` while a joined node reports an older version that lacks support for it | Validation warning naming the nodes: an older node refuses the changed fleet settings until it is upgraded | [MMHotline in a fleet](fleet.md#mmhotline-in-a-fleet) |
 | `set_aside_findings.yml` exists on a joined node or a standalone node | Error: only the hub sets findings aside | [Set a finding aside](fleet.md#set-a-finding-aside) |
 | An entry of `set_aside_findings.yml` lacks a field, or a field is empty | Error naming the entry and the field | [Set a finding aside](fleet.md#set-a-finding-aside) |
 | A filesystem has its own `node_filesystem` check with a limit and is missing from `filesystems_to_ignore` | Validation warning naming the filesystem: a full filesystem would send two alerts | [`every_disk_and_network_filesystem`](../../reference/modules/every_disk_and_network_filesystem.md) |
@@ -866,19 +866,19 @@ manufactures a recovery or a second failure alert.
 `state.db` records the format of its layout. A release that changes the
 layout migrates `state.db` in place the first time it opens it, on every
 node, whatever its role, so no open incident is lost. The migration to
-format 21 (MMWatchdog 0.2.0) records the hub's announced severity of each
-open key, with no exact finding announced. On a joined node it keeps the
-records of the node's direct sends as 0.1.x wrote them, when it queued a
-send, and gives the direct sends that still wait in the queue no record
-on acceptance: such a send behaves as in 0.1.x, and the hub can settle it
-before the destination has it. Direct sends queued after the upgrade are
-recorded once the destination accepts them. Such a late 0.1.x send can
-reach MMHotline after the hub's closing alert and leave an incident open
-there, which takes a later failure of its key as related, without a new
-escalation. So before a joined node is upgraded while its direct alerts
-wait in its queue (`delivery.queued_notifications` of
-`mmwatchdog status --json`), the release notes of 0.2.0 say to let them
-drain and to check that MMHotline closed the affected incidents.
+format 21 records the hub's announced severity of each
+open key, with no exact finding announced. On a joined node migrating from
+format 20, it keeps existing direct-send records as format 20 wrote them,
+when it queued a send, and gives direct sends that still wait in the queue
+no record on acceptance: such a send behaves as in format 20, and the hub
+can settle it before the destination has it. Direct sends queued after the
+upgrade are recorded once the destination accepts them. Such a late
+format-20 send can reach MMHotline after the hub's closing alert and leave
+an incident open there, which takes a later failure of its key as related,
+without a new escalation. So before upgrading a joined node from format 20
+while its direct alerts wait in its queue (`delivery.queued_notifications`
+of `mmwatchdog status --json`), let them drain and check that MMHotline
+closed the affected incidents.
 For the three security-update
 checks, whose result changed from one incident without a finding to the
 one [finding](checks.md#findings) `package security`, the start counts the

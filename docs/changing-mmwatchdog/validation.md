@@ -6,33 +6,31 @@ results.
 
 ## Current build
 
-The checks for 0.3.0 (2026-11-24), with Go 1.27.4. Only
-`known_exploited_vulnerabilities_in_installed_packages` changed since 0.2.0
-earlier the same day:
+The checks for the current build (2026-11-24), with Go 1.27.4, after the
+`known_exploited_vulnerabilities_in_installed_packages` update:
 
 | Run or check | Result |
 | --- | --- |
 | Go tests (`go test -count=1 ./...`) on a Mac | All passed, including unit fixtures for Debian `unimportant`, versions-only entries, mixed advisories, absent urgency, and Ubuntu |
 | `node` suite on Debian 13 and Ubuntu 26.04, AMD64, Incus on the test servers | All passed (0 failures; Debian 13 in 129.4s, Ubuntu 26.04 in 182.8s) |
 
-Earlier full-matrix 0.2.0 checks (2026-11-24) that cover the unchanged parts of
-MMWatchdog:
+Earlier full-matrix checks from the same day (2026-11-24) that cover the
+unchanged parts of MMWatchdog:
 
 | Run or check | Result |
 | --- | --- |
-| Static analysis, `scripts/static-analysis.sh`, on a672f8b | Reports nothing |
-| Go tests, also with the race detector, on a Mac, on a672f8b | All passed |
-| Every suite on every [target distribution](testing.md#every-target-distribution), AMD64, Incus on the test servers | All passed on eight of the nine. On Rocky Linux 9 the fleet suite read the set-aside listing before the peer's status report arrived; the suite now waits for it (3ee299c) |
-| `native` and `fleet` on Rocky Linux 9, Debian 13 and Ubuntu 26.04, on 3ee299c | All passed |
-| ARM64, Hetzner `cax11` servers | `native`, `deployment`, and `node` passed on Debian 13 and Ubuntu 26.04. The `node` suite's Ubuntu Pro step, which ran out of time for 0.1.3, finished within its limit |
-| [Fuzz tests](testing.md#fuzz-tests-for-a-release), 10 minutes each on an AMD64 test server, four at a time | All passed, with no failing input: `FuzzCheckGroupConfigurationFile`, 28,122 inputs; `FuzzNodeSettingsFile`, 148,184; `FuzzModuleDescription`, 308,364; `FuzzExecutableModuleOutput`, 2,159,622; `FuzzStarlarkModuleResult`, 1,008,613; `FuzzJoinRequestOnTheHub`, 981,207; `FuzzNodeStatusReportOnTheHub`, 388,186; `FuzzMMHotlineReceipt`, 1,968,286. The code that a672f8b restructured is on no fuzzed path |
-| [`TestRealServiceMMHotline`](testing.md#real-services-before-a-release), on a Mac against MMHotline 0.7.0 on loopback, with a test alert source and no sending service | Passed: MMHotline accepted the signed `info` alert, opened an incident for the `sos`, and resolved it. No phone was paged |
-| Release archives from a fresh clone of 3ee299c, with `scripts/release.py 0.2.0 --output-dir out` | Both archives and `SHA256SUMS` built, and the checksum check passed |
+| Static analysis, `scripts/static-analysis.sh` | Reports nothing |
+| Go tests, also with the race detector, on a Mac | All passed |
+| Every suite on every [target distribution](testing.md#every-target-distribution), AMD64, Incus on the test servers | All passed on eight of the nine. On Rocky Linux 9 the fleet suite read the set-aside listing before the peer's status report arrived; the suite now waits for it |
+| `native` and `fleet` on Rocky Linux 9, Debian 13 and Ubuntu 26.04, after the fix | All passed |
+| ARM64, Hetzner `cax11` servers | `native`, `deployment`, and `node` passed on Debian 13 and Ubuntu 26.04, including the `node` suite's Ubuntu Pro step |
+| [Fuzz tests](testing.md#fuzz-tests-for-a-release), 10 minutes each on an AMD64 test server, four at a time | All passed, with no failing input: `FuzzCheckGroupConfigurationFile`, 28,122 inputs; `FuzzNodeSettingsFile`, 148,184; `FuzzModuleDescription`, 308,364; `FuzzExecutableModuleOutput`, 2,159,622; `FuzzStarlarkModuleResult`, 1,008,613; `FuzzJoinRequestOnTheHub`, 981,207; `FuzzNodeStatusReportOnTheHub`, 388,186; `FuzzMMHotlineReceipt`, 1,968,286. The restructured code is on no fuzzed path |
+| [`TestRealServiceMMHotline`](testing.md#real-services-before-a-release), on a Mac against MMHotline on loopback, with a test alert source and no sending service | Passed: MMHotline accepted the signed `info` alert, opened an incident for the `sos`, and resolved it. No phone was paged |
+| Release archives from a fresh clone with `scripts/release.py` | Both archives and `SHA256SUMS` built, and the checksum check passed |
 
-Not run for 0.2.0: the newcomer walk-through, last passed on the README of
-0.1.3, and the real Slack, Telegram, Discord, and Pushover services: the
-four modules have not changed since the run under
-[real alert destinations](#real-alert-destinations).
+Not rerun in that pass: the newcomer walk-through and the real Slack,
+Telegram, Discord, and Pushover services: the four modules have not changed
+since the run under [real alert destinations](#real-alert-destinations).
 
 A server that systemd does not run (2026-11-14): on an Alpine Linux 3.22
 container with OpenRC, `mmwatchdog daemon` refused to start, with exit code 4

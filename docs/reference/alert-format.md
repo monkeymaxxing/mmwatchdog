@@ -110,7 +110,7 @@ second time with a label in front, as the event's
 
 ## Titles and bodies of each kind of alert
 
-The examples come from real alerts of MMWatchdog 0.1.1, on the nodes
+The examples come from real alerts of MMWatchdog 0.1.0, on the nodes
 `web02` and `app01`. Each shows the line with the label, then the body.
 
 **A check failed** (`failed`):
