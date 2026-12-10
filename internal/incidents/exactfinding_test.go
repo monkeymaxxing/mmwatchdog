@@ -40,9 +40,9 @@ func notifying(events []checksandalerts.Event) []checksandalerts.Event {
 }
 
 const (
-	versionA = "Debian:13 CVE-2026-123158 openssh 1:10.0p1-7+deb13u4; fixed version: none; DEBIAN-CVE-2026-123158 modified 2026-11-20T08:12:00Z"
-	versionB = "Debian:13 CVE-2026-123158 openssh 1:10.0p1-7+deb13u5; fixed version: none; DEBIAN-CVE-2026-123158 modified 2026-11-20T08:12:00Z"
-	versionC = "Debian:13 CVE-2026-123158 openssh 1:10.0p1-7+deb13u6; fixed version: none; DEBIAN-CVE-2026-123158 modified 2026-11-20T08:12:00Z"
+	versionA = "Debian:13 CVE-2026-123158 openssh 1:10.0p1-7+deb13u4; fixed version: none"
+	versionB = "Debian:13 CVE-2026-123158 openssh 1:10.0p1-7+deb13u5; fixed version: none"
+	versionC = "Debian:13 CVE-2026-123158 openssh 1:10.0p1-7+deb13u6; fixed version: none"
 )
 
 // The alert that announces a finding names the exact finding of the latest

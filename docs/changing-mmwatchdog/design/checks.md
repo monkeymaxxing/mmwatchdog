@@ -1392,7 +1392,7 @@ The core modules that report findings supply these exact findings:
 
 | Module | Finding `id` | `exact_finding` |
 | --- | --- | --- |
-| [`known_exploited_vulnerabilities_in_installed_packages`](../../reference/modules/known_exploited_vulnerabilities_in_installed_packages.md) | The CVE and the source package | The release ecosystem, the CVE, the source package, the installed version, the fix state, and the `modified` time of the release's own OSV record, such as `Debian:13 CVE-2026-123158 openssh 1:10.0p1-7+deb13u4; fixed version: none; DEBIAN-CVE-2026-123158 modified 2026-11-20T08:12:00Z` |
+| [`known_exploited_vulnerabilities_in_installed_packages`](../../reference/modules/known_exploited_vulnerabilities_in_installed_packages.md) | The CVE and the source package | The release ecosystem, the CVE, the source package, the installed version, and the fix state, such as `Debian:13 CVE-2026-123158 openssh 1:10.0p1-7+deb13u4; fixed version: none` |
 | [`apt_security_updates`](../../reference/modules/apt_security_updates.md), [`dnf_security_updates`](../../reference/modules/dnf_security_updates.md), [`zypper_security_patches`](../../reference/modules/zypper_security_patches.md) | `package security`, the one finding of all waiting updates or patches | The release, `ID` and `VERSION_ID` of `/etc/os-release`, and what waits, such as `debian 13: security updates wait` |
 | [`ubuntu_pro_security_fixes`](../../reference/modules/ubuntu_pro_security_fixes.md) | The source package | The release, the source package, the installed version, the fixed version, and the Ubuntu Pro service |
 | [`every_systemd_unit`](../../reference/modules/every_systemd_unit.md) | The unit | The unit and systemd's `Result`, such as `backup.service exit-code` |
@@ -1411,13 +1411,11 @@ The core modules that report findings supply these exact findings:
 - **A flaw's fix state** has one of four forms: `fixed version: none`,
   `fixed version waits: X`, `fix needs Ubuntu Pro: X`, and
   `fixed kernel installed, runs after a reboot: X`.
-- **An advisory change is a new exact finding.** The release's own OSV
-  record, such as `DEBIAN-CVE-…`, changes when the distribution changes its
-  assessment of the flaw, so its `modified` time is part of the exact
-  finding, even when the fix state stays the same. The record also changes
-  for small edits, which costs an occasional repeat investigation; a
-  missed reassessment would hide a flaw. The records of other ecosystems
-  are not part of the exact finding.
+- **OSV.dev's `modified` time is not part of the exact finding.** One
+  `DEBIAN-CVE-…` or `UBUNTU-CVE-…` record in OSV.dev covers every release
+  and every source package affected by that CVE, and OSV.dev also updates
+  `modified` in bulk refreshes. Leaving `modified` out keeps an unchanged
+  finding quiet until the installed version or fix state changes.
 - **A longer text is shortened with a hash.** Text longer than 255 bytes
   keeps its first 180 bytes, cut on a UTF-8 character boundary, followed by
   ` sha256:` and the SHA-256 of the whole text as 64 hexadecimal digits.

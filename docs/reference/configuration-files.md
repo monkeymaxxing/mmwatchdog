@@ -787,7 +787,7 @@ match an entry:
 set_aside_findings:
   - check: installed_packages/known_exploited_flaws
     finding: CVE-2026-123158 openssh
-    exact_finding: "Debian:13 CVE-2026-123158 openssh 1:10.0p1-7+deb13u4; fixed version: none; DEBIAN-CVE-2026-123158 modified 2026-11-20T08:12:00Z"
+    exact_finding: "Debian:13 CVE-2026-123158 openssh 1:10.0p1-7+deb13u4; fixed version: none"
     reason: Needs musl without PAM; every server with this exact finding runs glibc and sshd links PAM. Debian rates it unimportant.
     investigation_note: triage_agent_notes/2026-11-23_openssh_package_warning_on_app001.md
     set_aside_by: triage agent (MMHotline run b82fdd8b)
@@ -809,8 +809,8 @@ set_aside_findings:
   aside. An entry always names one exact finding: there is no entry for a
   whole check.
 - **An entry matches only when all three of `check`, `finding`, and
-  `exact_finding` are equal.** A new installed version, release, fix
-  state, or advisory record changes the exact finding, so the finding
+  `exact_finding` are equal.** A new installed version, release, or fix
+  state changes the exact finding, so the finding
   alerts again. An entry has no expiry date.
 - **`sos` is never set aside.** A finding at `sos` alerts, whatever the
   file says.

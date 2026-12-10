@@ -1815,7 +1815,7 @@ to its [exact finding](checks.md#exact-findings):
 set_aside_findings:
   - check: installed_packages/known_exploited_flaws
     finding: CVE-2026-123158 openssh
-    exact_finding: "Debian:13 CVE-2026-123158 openssh 1:10.0p1-7+deb13u4; fixed version: none; DEBIAN-CVE-2026-123158 modified 2026-11-20T08:12:00Z"
+    exact_finding: "Debian:13 CVE-2026-123158 openssh 1:10.0p1-7+deb13u4; fixed version: none"
     reason: Needs musl without PAM; every server with this exact finding runs glibc and sshd links PAM. Debian rates it unimportant.
     investigation_note: triage_agent_notes/2026-11-23_openssh_package_warning_on_app001.md
     set_aside_by: triage agent (MMHotline run b82fdd8b)
@@ -1833,7 +1833,7 @@ set_aside_findings:
   is the team's choice.
 - **An entry matches only an exact match** of the check, the finding's
   `id`, and the exact finding. A finding without an exact finding never
-  matches. A new installed version, release, fix state, or advisory record
+  matches. A new installed version, release, or fix state
   changes the exact finding, so the entry stops matching and the finding
   alerts again. An entry has no expiry date.
 - **`sos` is never set aside.** An entry covers only incidents below
@@ -1909,7 +1909,7 @@ set_aside_findings:
 running nodes that the exact finding does not hold, such as which C
 library a node uses. An entry is safe only when the evidence holds for
 every node with that exact finding. MMWatchdog guarantees only that a
-changed package, release, fix state, or advisory record alerts again.
+changed package, release, or fix state alerts again.
 
 ## Forget a node, rotate the join code, move the hub
 

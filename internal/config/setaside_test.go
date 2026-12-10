@@ -20,7 +20,7 @@ const (
 // files reference shows it: the date unquoted, as YAML reads a timestamp.
 const openSSHEntry = `  - check: installed_packages/known_exploited_flaws
     finding: CVE-2026-123158 openssh
-    exact_finding: "Debian:13 CVE-2026-123158 openssh 1:10.0p1-7+deb13u4; fixed version: none; DEBIAN-CVE-2026-123158 modified 2026-11-20T08:12:00Z"
+    exact_finding: "Debian:13 CVE-2026-123158 openssh 1:10.0p1-7+deb13u4; fixed version: none"
     reason: Needs musl without PAM; every server with this exact finding runs glibc and sshd links PAM. Debian rates it unimportant.
     investigation_note: triage_agent_notes/2026-11-23_openssh_package_warning_on_app001.md
     set_aside_by: triage agent (MMHotline run b82fdd8b)
@@ -45,7 +45,7 @@ func TestAHubReadsItsSetAsideFindings(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := config.SetAsideFinding{Check: "installed_packages/known_exploited_flaws", Finding: "CVE-2026-123158 openssh",
-		ExactFinding:      "Debian:13 CVE-2026-123158 openssh 1:10.0p1-7+deb13u4; fixed version: none; DEBIAN-CVE-2026-123158 modified 2026-11-20T08:12:00Z",
+		ExactFinding:      "Debian:13 CVE-2026-123158 openssh 1:10.0p1-7+deb13u4; fixed version: none",
 		Reason:            "Needs musl without PAM; every server with this exact finding runs glibc and sshd links PAM. Debian rates it unimportant.",
 		InvestigationNote: "triage_agent_notes/2026-11-23_openssh_package_warning_on_app001.md", SetAsideBy: "triage agent (MMHotline run b82fdd8b)", SetAsideOn: "2026-11-23"}
 	if len(c.SetAsideFindings) != 1 || c.SetAsideFindings[0] != want {

@@ -1736,13 +1736,13 @@ func TestKnownExploitedVulnerabilitiesInInstalledPackagesCheck(t *testing.T) {
 	o := observe()
 	wantFindings := []checksandalerts.Finding{
 		{ID: "CVE-2026-2222 caddy", Message: "CVE-2026-2222 in caddy 2.0: no fix yet (CISA: Test flaw CVE-2026-2222; https://security-tracker.debian.org/tracker/CVE-2026-2222)",
-			ExactFinding: "Debian:13 CVE-2026-2222 caddy 2.0; fixed version: none; DEBIAN-CVE-2026-2222 modified 2026-10-26T07:05:12Z"},
+			ExactFinding: "Debian:13 CVE-2026-2222 caddy 2.0; fixed version: none"},
 		{ID: "CVE-2026-3333 linux", Message: "CVE-2026-3333 in linux 6.12.113-1, the running kernel: fixed version 6.12.114-1 waits to be installed (CISA: Test flaw CVE-2026-3333; https://security-tracker.debian.org/tracker/CVE-2026-3333)",
-			ExactFinding: "Debian:13 CVE-2026-3333 linux 6.12.113-1; fixed version waits: 6.12.114-1; DEBIAN-CVE-2026-3333 modified 2026-10-26T07:05:12Z"},
+			ExactFinding: "Debian:13 CVE-2026-3333 linux 6.12.113-1; fixed version waits: 6.12.114-1"},
 		{ID: "CVE-2026-1111 openssh", Message: "CVE-2026-1111 in openssh 1:9.8-1: no fix yet (CISA: Test flaw CVE-2026-1111; https://security-tracker.debian.org/tracker/CVE-2026-1111)",
-			ExactFinding: "Debian:13 CVE-2026-1111 openssh 1:9.8-1; fixed version: none; DEBIAN-CVE-2026-1111 modified 2026-10-26T07:05:12Z"},
+			ExactFinding: "Debian:13 CVE-2026-1111 openssh 1:9.8-1; fixed version: none"},
 		{ID: "CVE-2025-32463 sudo", Message: "CVE-2025-32463 in sudo 1.9.16p2-2: fixed version 1.9.16p2-3 waits to be installed (CISA: Test flaw CVE-2025-32463; https://security-tracker.debian.org/tracker/CVE-2025-32463)",
-			ExactFinding: "Debian:13 CVE-2025-32463 sudo 1.9.16p2-2; fixed version waits: 1.9.16p2-3; DEBIAN-CVE-2025-32463 modified 2026-10-26T07:05:12Z"},
+			ExactFinding: "Debian:13 CVE-2025-32463 sudo 1.9.16p2-2; fixed version waits: 1.9.16p2-3"},
 	}
 	if o.Status != "failed" || o.Message != "4 known exploited flaws affect installed packages: CVE-2026-2222 caddy, CVE-2026-3333 linux, CVE-2026-1111 openssh, CVE-2025-32463 sudo" || !reflect.DeepEqual(o.Findings, wantFindings) {
 		t.Fatalf("%+v", o)
@@ -1776,14 +1776,24 @@ func TestKnownExploitedVulnerabilitiesInInstalledPackagesCheck(t *testing.T) {
 		t.Fatal(got)
 	}
 
-	// A new assessment of the flaw by the distribution changes its record:
-	// the exact finding changes with it, and the finding stays the same.
+	// OSV.dev's top-level modified time changes for other packages, other
+	// releases, and bulk re-imports: the exact finding stays the same when
+	// only the record's modified time changes.
 	standIn.set(func() {
 		standIn.records["DEBIAN-CVE-2026-2222"] = strings.Replace(records["DEBIAN-CVE-2026-2222"], "2026-10-26T07:05:12Z", "2026-11-20T08:12:00Z", 1)
 	})
-	if reassessed := observe(); len(reassessed.Findings) != 4 || reassessed.Findings[0].ID != wantFindings[0].ID ||
-		reassessed.Findings[0].ExactFinding != "Debian:13 CVE-2026-2222 caddy 2.0; fixed version: none; DEBIAN-CVE-2026-2222 modified 2026-11-20T08:12:00Z" {
-		t.Fatalf("%+v", reassessed)
+	if unchanged := observe(); len(unchanged.Findings) != 4 || unchanged.Findings[0].ID != wantFindings[0].ID ||
+		unchanged.Findings[0].ExactFinding != "Debian:13 CVE-2026-2222 caddy 2.0; fixed version: none" {
+		t.Fatalf("%+v", unchanged)
+	}
+	// When the fix state changes for the node's release and package, the exact
+	// finding changes with it, while the finding stays the same.
+	standIn.set(func() {
+		standIn.records["DEBIAN-CVE-2026-2222"] = osvRecord("DEBIAN-CVE-2026-2222", osvEntry{"caddy", "Debian:13", osvFixedIn("2.1")})
+	})
+	if fixShipped := observe(); len(fixShipped.Findings) != 4 || fixShipped.Findings[0].ID != wantFindings[0].ID ||
+		fixShipped.Findings[0].ExactFinding != "Debian:13 CVE-2026-2222 caddy 2.0; fixed version waits: 2.1" {
+		t.Fatalf("%+v", fixShipped)
 	}
 	reset()
 
@@ -1862,7 +1872,7 @@ func TestKnownExploitedVulnerabilitiesInInstalledPackagesCheck(t *testing.T) {
 	// nothing.
 	write(packages, installed+"installed\tlinux-image-6.12.115-amd64\tlinux-signed-amd64\t6.12.115+1\t6.12.115-1\tlinux (= 6.12.115-1)\n")
 	if o := observe(); o.Status != "failed" || len(o.Findings) != 4 || o.Findings[1].Message != "CVE-2026-3333 in linux 6.12.113-1, the running kernel: the fixed kernel 6.12.115-1 is installed and runs after a reboot (CISA: Test flaw CVE-2026-3333; https://security-tracker.debian.org/tracker/CVE-2026-3333)" ||
-		o.Findings[1].ExactFinding != "Debian:13 CVE-2026-3333 linux 6.12.113-1; fixed kernel installed, runs after a reboot: 6.12.115-1; DEBIAN-CVE-2026-3333 modified 2026-10-26T07:05:12Z" {
+		o.Findings[1].ExactFinding != "Debian:13 CVE-2026-3333 linux 6.12.113-1; fixed kernel installed, runs after a reboot: 6.12.115-1" {
 		t.Fatalf("%+v", o)
 	}
 	write(packages, installed+"installed\tlinux-image-6.12.113.5-amd64\tlinux-signed-amd64\t6.12.113.5+1\t6.12.113.5-1\tlinux (= 6.12.113.5-1)\n")
@@ -1874,7 +1884,7 @@ func TestKnownExploitedVulnerabilitiesInInstalledPackagesCheck(t *testing.T) {
 	// and the installed version is the fixed kernel.
 	write(packages, strings.Replace(installed, "6.12.113+1\t6.12.113-1\tlinux (= 6.12.113-1)", "6.12.115+1\t6.12.115-1\tlinux (= 6.12.115-1)", 1))
 	if o := observe(); o.Status != "failed" || len(o.Findings) != 4 || o.Findings[1].Message != "CVE-2026-3333 in linux 6.12.113-1, the running kernel: the fixed kernel 6.12.115-1 is installed and runs after a reboot (CISA: Test flaw CVE-2026-3333; https://security-tracker.debian.org/tracker/CVE-2026-3333)" ||
-		o.Findings[1].ExactFinding != "Debian:13 CVE-2026-3333 linux 6.12.113-1; fixed kernel installed, runs after a reboot: 6.12.115-1; DEBIAN-CVE-2026-3333 modified 2026-10-26T07:05:12Z" {
+		o.Findings[1].ExactFinding != "Debian:13 CVE-2026-3333 linux 6.12.113-1; fixed kernel installed, runs after a reboot: 6.12.115-1" {
 		t.Fatalf("%+v", o)
 	}
 	write(packages, installed)
@@ -2069,7 +2079,7 @@ func TestKnownExploitedVulnerabilitiesLeaveOutDebianUnimportantEntries(t *testin
 	// Another release's entry is not the node's.
 	otherRelease := osvRecordWithEcosystemSpecific(osvRecord("DEBIAN-"+cve, osvEntry{"openssh", "Debian:12", osvNoFixYet}, osvEntry{"openssh", "Debian:13", osvNoFixYet}), unimportant)
 	wantOpenssh := checksandalerts.Finding{ID: cve + " openssh", Message: cve + " in openssh 1:10.0p1-7+deb13u4: no fix yet (CISA: Test flaw " + cve + "; https://security-tracker.debian.org/tracker/" + cve + ")",
-		ExactFinding: "Debian:13 " + cve + " openssh 1:10.0p1-7+deb13u4; fixed version: none; DEBIAN-" + cve + " modified 2026-10-26T07:05:12Z"}
+		ExactFinding: "Debian:13 " + cve + " openssh 1:10.0p1-7+deb13u4; fixed version: none"}
 	if o := serve(cve, []string{"openssh"}, otherRelease); o.Status != "failed" || !reflect.DeepEqual(o.Findings, []checksandalerts.Finding{wantOpenssh}) {
 		t.Fatalf("%+v", o)
 	}
@@ -2103,7 +2113,7 @@ func TestKnownExploitedVulnerabilitiesLeaveOutDebianUnimportantEntries(t *testin
 	// package's own: one range rated unimportant, one with a fix that waits.
 	wantFixWaits := wantOpenssh
 	wantFixWaits.Message = cve + " in openssh 1:10.0p1-7+deb13u4: fixed version 1:11.0 waits to be installed (CISA: Test flaw " + cve + "; https://security-tracker.debian.org/tracker/" + cve + ")"
-	wantFixWaits.ExactFinding = "Debian:13 " + cve + " openssh 1:10.0p1-7+deb13u4; fixed version waits: 1:11.0; DEBIAN-" + cve + " modified 2026-10-26T07:05:12Z"
+	wantFixWaits.ExactFinding = "Debian:13 " + cve + " openssh 1:10.0p1-7+deb13u4; fixed version waits: 1:11.0"
 	for _, test := range []struct {
 		name    string
 		entries []osvEntry
@@ -2123,7 +2133,7 @@ func TestKnownExploitedVulnerabilitiesLeaveOutDebianUnimportantEntries(t *testin
 	both := osvRecordWithEcosystemSpecific(osvRecord("DEBIAN-"+cve, osvEntry{"openssh", "Debian:13", osvNoFixYet}, osvEntry{"sudo", "Debian:13", osvFixedIn("1.9.16p2-3")}), unimportant, map[string]any{"urgency": "low"})
 	o = serve(cve, []string{"openssh", "sudo"}, both)
 	if o.Status != "failed" || o.Message != "1 known exploited flaw affects installed packages: "+cve+" sudo" || len(o.Findings) != 1 || o.Findings[0].ID != cve+" sudo" ||
-		o.Findings[0].ExactFinding != "Debian:13 "+cve+" sudo 1.9.16p2-2; fixed version waits: 1.9.16p2-3; DEBIAN-"+cve+" modified 2026-10-26T07:05:12Z" {
+		o.Findings[0].ExactFinding != "Debian:13 "+cve+" sudo 1.9.16p2-2; fixed version waits: 1.9.16p2-3" {
 		t.Fatalf("%+v", o)
 	}
 	// The same, with the entries the other way round.
@@ -2195,7 +2205,7 @@ func TestKnownExploitedVulnerabilitiesDoNotLeaveOutUbuntuEntries(t *testing.T) {
 	})
 	o := withinTimeLimit(t, 5*time.Second, checksandalerts.Check{Inputs: &checksandalerts.KnownExploitedVulnerabilitiesInInstalledPackages{FailWhen: "an_installed_package_is_affected"}})
 	want := checksandalerts.Finding{ID: "CVE-2025-32463 sudo", Message: "CVE-2025-32463 in sudo 1.9.15p5-3ubuntu5: no fix yet (CISA: Test flaw CVE-2025-32463; https://ubuntu.com/security/CVE-2025-32463)",
-		ExactFinding: "Ubuntu:25.10 CVE-2025-32463 sudo 1.9.15p5-3ubuntu5; fixed version: none; UBUNTU-CVE-2025-32463 modified 2026-10-26T07:05:12Z"}
+		ExactFinding: "Ubuntu:25.10 CVE-2025-32463 sudo 1.9.15p5-3ubuntu5; fixed version: none"}
 	if o.Status != "failed" || !reflect.DeepEqual(o.Findings, []checksandalerts.Finding{want}) {
 		t.Fatalf("%+v", o)
 	}
@@ -2240,11 +2250,11 @@ func TestKnownExploitedVulnerabilitiesInBothUbuntuEcosystems(t *testing.T) {
 	o := withinTimeLimit(t, 5*time.Second, check)
 	wantFindings := []checksandalerts.Finding{
 		{ID: "CVE-2026-6666 linux", Message: "CVE-2026-6666 in linux 6.8.0-87.88, the running kernel: no fix yet (CISA: Test flaw CVE-2026-6666; https://ubuntu.com/security/CVE-2026-6666)",
-			ExactFinding: "Ubuntu:24.04:LTS CVE-2026-6666 linux 6.8.0-87.88; fixed version: none; UBUNTU-CVE-2026-6666 modified 2026-10-26T07:05:12Z"},
+			ExactFinding: "Ubuntu:24.04:LTS CVE-2026-6666 linux 6.8.0-87.88; fixed version: none"},
 		{ID: "CVE-2024-42009 roundcube", Message: "CVE-2024-42009 in roundcube 1.6.6+dfsg-2ubuntu0.1: fix needs Ubuntu Pro, version 1.6.6+dfsg-2ubuntu0.1+esm1 (CISA: Test flaw CVE-2024-42009; https://ubuntu.com/security/CVE-2024-42009)",
-			ExactFinding: "Ubuntu:24.04:LTS CVE-2024-42009 roundcube 1.6.6+dfsg-2ubuntu0.1; fix needs Ubuntu Pro: 1.6.6+dfsg-2ubuntu0.1+esm1; UBUNTU-CVE-2024-42009 modified 2026-10-26T07:05:12Z"},
+			ExactFinding: "Ubuntu:24.04:LTS CVE-2024-42009 roundcube 1.6.6+dfsg-2ubuntu0.1; fix needs Ubuntu Pro: 1.6.6+dfsg-2ubuntu0.1+esm1"},
 		{ID: "CVE-2025-32463 sudo", Message: "CVE-2025-32463 in sudo 1.9.15p5-3ubuntu5.24.04.1: fixed version 1.9.15p5-3ubuntu5.24.04.2 waits to be installed (CISA: Test flaw CVE-2025-32463; https://ubuntu.com/security/CVE-2025-32463)",
-			ExactFinding: "Ubuntu:24.04:LTS CVE-2025-32463 sudo 1.9.15p5-3ubuntu5.24.04.1; fixed version waits: 1.9.15p5-3ubuntu5.24.04.2; UBUNTU-CVE-2025-32463 modified 2026-10-26T07:05:12Z"},
+			ExactFinding: "Ubuntu:24.04:LTS CVE-2025-32463 sudo 1.9.15p5-3ubuntu5.24.04.1; fixed version waits: 1.9.15p5-3ubuntu5.24.04.2"},
 	}
 	if o.Status != "failed" || !reflect.DeepEqual(o.Findings, wantFindings) {
 		t.Fatalf("%+v", o)

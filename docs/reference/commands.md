@@ -1016,7 +1016,7 @@ mmwatchdog fleet findings CHECK_GROUP/CHECK [--finding ID] [--json]
 $ sudo mmwatchdog fleet findings installed_packages/known_exploited_flaws
 installed_packages/known_exploited_flaws: 1 finding on 3 nodes
 CVE-2026-123158 openssh
-  Debian:13 CVE-2026-123158 openssh 1:10.0p1-7+deb13u4; fixed version: none; DEBIAN-CVE-2026-123158 modified 2026-11-20T08:12:00Z: 2 nodes
+  Debian:13 CVE-2026-123158 openssh 1:10.0p1-7+deb13u4; fixed version: none: 2 nodes
     app001                   failed       warn  failing since 2026-11-22T22:51:12Z set aside (Needs musl without PAM)
     db01                     failed       sos   failing since 2026-11-22T22:52:12Z
   no exact finding: 1 node
@@ -1055,7 +1055,7 @@ mmwatchdog fleet set-aside-findings [--json]
 ```text
 $ sudo mmwatchdog fleet set-aside-findings
 installed_packages/known_exploited_flaws: CVE-2026-123158 openssh
-  Exact finding: Debian:13 CVE-2026-123158 openssh 1:10.0p1-7+deb13u4; fixed version: none; DEBIAN-CVE-2026-123158 modified 2026-11-20T08:12:00Z
+  Exact finding: Debian:13 CVE-2026-123158 openssh 1:10.0p1-7+deb13u4; fixed version: none
   Reason: Needs musl without PAM; every server with this exact finding runs glibc and sshd links PAM. Debian rates it unimportant.
   Investigation note: triage_agent_notes/2026-11-23_openssh_package_warning_on_app001.md
   Set aside by triage agent (MMHotline run b82fdd8b) on 2026-11-23

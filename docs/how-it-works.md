@@ -711,7 +711,7 @@ Some checks report each problem as a [finding](#a-run-of-a-module-that-is-not-co
 such as each package with a known security flaw. A core module that
 reports findings also gives each one an **exact finding**: one line that
 names the problem precisely, such as
-`Debian:13 CVE-2026-123158 openssh 1:10.0p1-7+deb13u4; fixed version: none; DEBIAN-CVE-2026-123158 modified 2026-11-20T08:12:00Z`.
+`Debian:13 CVE-2026-123158 openssh 1:10.0p1-7+deb13u4; fixed version: none`.
 Two nodes with the same exact finding have the same problem, and one
 investigation covers both.
 
