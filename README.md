@@ -1,3 +1,5 @@
+<p><img src="docs/assets/logo.png" alt="" width="112"></p>
+
 # MMWatchdog
 
 **Agent-first server monitoring, maxxed for monkey/human understanding.**
