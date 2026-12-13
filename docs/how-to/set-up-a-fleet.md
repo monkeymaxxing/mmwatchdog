@@ -69,7 +69,7 @@ the node's host name, which `hostname` prints on the node.
    `x86_64` or `aarch64`.
 
    ```sh
-   version=0.1.0
+   version=0.2.0
    platform=linux-amd64      # linux-arm64 for ARM64 nodes
    release=https://github.com/monkeymaxxing/mmwatchdog/releases/download/v$version
 
@@ -87,7 +87,7 @@ the node's host name, which `hostname` prints on the node.
    ```
 
    ```text
-   mmwatchdog-0.1.0-linux-amd64.tar.gz: OK
+   mmwatchdog-0.2.0-linux-amd64.tar.gz: OK
    ```
 
    **Check:** your archive's line ends with `OK`. If not, download it
