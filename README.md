@@ -56,8 +56,9 @@ simple server systems.
 | [doubleshell](https://github.com/monkeymaxxing/doubleshell) | Carries SSH over WireGuard so you can close port 22 to the internet without a laptop VPN |
 | [Monkeymaxxing Stack](https://github.com/monkeymaxxing/monkeymaxxing-stack) | Instructions for your coding agent that build and run a whole production system with the tools above |
 
-You install MMWatchdog with MMX. You do not need MMHotline or the
-Monkeymaxxing Stack to use MMWatchdog.
+You install MMWatchdog with MMX. You do not need MMHotline, doubleshell, or the
+Monkeymaxxing Stack to use MMWatchdog. Ready-made extra checks for Stack systems
+live in [Monkeymaxxing Recipes](https://github.com/monkeymaxxing/monkeymaxxing-recipes/tree/main/watchdog-checks).
 
 ## Why MMWatchdog
 
