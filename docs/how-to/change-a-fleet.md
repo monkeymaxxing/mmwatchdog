@@ -108,7 +108,9 @@ nodes of that name together.
    ```
 
    ```text
-   web02: reporting, exit 0
+   web02: reporting, ok
+
+   Overview
      Contact: last report 2026-11-15T08:41:00Z (21s ago)
      Joined: 2026-11-15T08:41:00Z from 203.0.113.12
      Node groups: web_servers

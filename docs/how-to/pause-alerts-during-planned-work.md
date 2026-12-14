@@ -56,10 +56,13 @@ the node.
    ```
 
    ```text
-   machine/cpu_use_is_recorded  ok           cpu_used_percent is 4.08 over 0.737s
+   6 checks: all ok
+
+   machine/cpu_use_is_recorded  ok  cpu_used_percent is 4.08 over 0.737s
    ...
-   myapp/health_page_answers    ok           HTTP 200 and configured content match
-   myapp/service_is_running     ok           systemd unit myapp.service is active
+   myapp/health_page_answers    ok  HTTP 200 and configured content match
+   myapp/service_is_running     ok  systemd unit myapp.service is active
+
    Alert deliveries: 0 waiting, 0 dropped
    ```
 
@@ -100,10 +103,12 @@ the node.
    ```
 
    ```text
-   myapp/health_page_answers    failed       expected HTTP 200, received 404
+   myapp/health_page_answers  failed  expected HTTP 200, received 404
    ...
-   myapp/service_is_running     ok           systemd unit myapp.service is active
+
+   myapp/service_is_running   ok      systemd unit myapp.service is active
    ...
+
    Maintenance on: myapp until 2026-11-15 05:40 UTC, turned on by deploy: moving the myapp database
    ```
 
@@ -233,8 +238,8 @@ window keeps the restart from sending alerts. The destinations get the two
 `info` messages, and `sudo mmwatchdog events` shows the window:
 
 ```text
-2026-11-15T04:40:00Z maintenance_off      every_check_group maintenance turned off by root: mmwatchdog deploy
-2026-11-15T04:39:59Z maintenance_on       every_check_group maintenance until 2026-11-15 04:54 UTC, turned on by root: mmwatchdog deploy
+2026-11-15T04:40:00Z  maintenance_off  every_check_group — maintenance turned off by root: mmwatchdog deploy
+2026-11-15T04:39:59Z  maintenance_on   every_check_group — maintenance until 2026-11-15 04:54 UTC, turned on by root: mmwatchdog deploy
 ```
 
 - A run that changes nothing opens no window and sends nothing.

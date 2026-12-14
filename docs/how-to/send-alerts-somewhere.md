@@ -403,7 +403,7 @@ them, although Slack takes `sos`.
    ```
 
    ```text
-   myapp/health_page_answers    ok           HTTP 200 and configured content match
+   myapp/health_page_answers  ok  HTTP 200 and configured content match
      Config: /etc/mmwatchdog/check_groups/myapp.yml:13:7
      Rule: check every 30s, time limit per run 5s, alert after failing for 1m, recovered after healthy for 30s
      Alert severity: sos

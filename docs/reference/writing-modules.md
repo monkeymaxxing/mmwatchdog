@@ -1183,20 +1183,20 @@ that names it. On a node:
 ```text
 $ sudo mmwatchdog module-usage
 Core modules (built into MMWatchdog)
-  http                 /etc/mmwatchdog/check_groups/myapp.yml:14
-  node_filesystem      /etc/mmwatchdog/check_groups/node.yml:19, /etc/mmwatchdog/check_groups/node.yml:25
-  node_resource        /etc/mmwatchdog/check_groups/node.yml:10, /etc/mmwatchdog/check_groups/node.yml:13
-  systemd_unit_state   /etc/mmwatchdog/check_groups/myapp.yml:9
+  http                 check_groups/myapp.yml:14
+  node_filesystem      check_groups/node.yml:19, check_groups/node.yml:25
+  node_resource        check_groups/node.yml:10, check_groups/node.yml:13
+  systemd_unit_state   check_groups/myapp.yml:9
 
 Official extra modules (Starlark, shipped with MMWatchdog 0.1.0)
   slack                /usr/local/lib/mmwatchdog/official_extra_modules/slack/
-                       /etc/mmwatchdog/alert_destinations.yml:3
+                       alert_destinations.yml:3
 
 The project's own modules
   alarm_system         /usr/local/lib/mmwatchdog/external_modules/alarm_system/   Starlark
-                       /etc/mmwatchdog/alert_destinations.yml:8
+                       alert_destinations.yml:8
   queued_jobs          /usr/local/lib/mmwatchdog/external_modules/queued_jobs/   Starlark
-                       /etc/mmwatchdog/check_groups/myapp_jobs.yml:10
+                       check_groups/myapp_jobs.yml:10
 ```
 
 After a deploy, `sudo mmwatchdog check-now CHECK_GROUP` on the node runs

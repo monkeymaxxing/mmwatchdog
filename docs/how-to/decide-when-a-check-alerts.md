@@ -180,18 +180,19 @@ alert destinations get the check's alerts.
    Each check shows the timings and the severity that MMWatchdog uses:
 
    ```text
-   myapp/health_page_answers    ok           HTTP 200 and configured content match
+   myapp/health_page_answers      ok  HTTP 200 and configured content match
      Config: /etc/mmwatchdog/check_groups/myapp.yml:13:7
      Rule: check every 30s, time limit per run 5s, alert after failing for 1m, recovered after healthy for 30s
      Alert severity: sos
-     Observed: 2026-11-15T04:47:01.824325463Z
-   myapp/memory_is_below_512_mib ok           memory_used_mib is 9.86 (fails above 512)
+     Observed: 2026-11-15T04:47:02Z
+
+   myapp/memory_is_below_512_mib  ok  memory_used_mib is 9.86 (fails above 512)
      Config: /etc/mmwatchdog/check_groups/myapp.yml:18:7
      Rule: check every 30s, time limit per run 5s, alert after failing for 10m, recovered after healthy for 5m
      Alert severity: warn
      Raise to SOS after failing for: 1h
-     Observed: 2026-11-15T04:47:01.359331501Z
-     memory_used_mib: 9.86328125 MiB
+     Observed: 2026-11-15T04:47:01Z
+     memory_used_mib: 9.863 MiB
    ...
    ```
 

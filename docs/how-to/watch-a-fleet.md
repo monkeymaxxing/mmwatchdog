@@ -72,14 +72,16 @@ nodes that alert you when they cannot reach the hub.
 
    ```text
    Fleet at 203.0.113.10:8445: 3 nodes, 2 healthy
-   web01                    reporting  exit 1  cpu 0%  memory 18%  disk 9%  last report 2026-11-15T08:26:20Z (1s ago)
+
+   web01  reporting  failed  cpu 0%  memory 18%  disk 9%  last report 2026-11-15T08:26:20Z (1s ago)
      myapp/health_page_answers failed since 2026-11-15T08:25:51Z: expected HTTP 200, received 404
+
    Hub-outage alerter nodes: web01, web02
    ```
 
-   The line gives the node's name, its state, its exit code, its CPU,
-   memory, and root disk use, and the time of its last report. The state
-   is one of three:
+   The line gives the node's name, its state, its health (`ok`, `failed`,
+   or `unknown`), its CPU, memory, and root disk use, and the time of its
+   last report. The state is one of three:
 
    | State | Meaning |
    |---|---|
@@ -113,36 +115,42 @@ nodes that alert you when they cannot reach the hub.
    ```
 
    ```text
-   web01: reporting, exit 0
+   web01: reporting, ok
+
+   Overview
      Contact: last report 2026-11-15T08:28:20Z (8s ago)
      Joined: 2026-11-15T08:23:20Z from 203.0.113.11
      Node groups: none
      Watches the hub
-     Build: mmwatchdog 0.1.0 (ad75e5909a0af9b03215d2b2ac4c5bdfa9a56777, linux/amd64); configuration 8abb938b96cd
+     Build: mmwatchdog 0.1.0 (ad75e5909a0a, linux/amd64); configuration 8abb938b96cd
      Node resources: cpu 0%  memory 18%  disk 9%
      Alert deliveries: 0 waiting, 0 dropped
-   machine/cpu_use_is_recorded  ok           cpu_used_percent is 0.38 over 29.998s
+
+   Checks
+   machine/cpu_use_is_recorded  ok  cpu_used_percent is 0.38 over 29.998s
    ...
-   myapp/health_page_answers    ok           HTTP 200 and configured content match
-   myapp/service_is_running     ok           systemd unit myapp.service is active
-   node_reports/to_hub          ok           reports reach the hub
-   Recent events:
-   2026-11-15T08:27:51Z recovered            myapp/health_page_answers HTTP 200 and configured content match
-   2026-11-15T08:25:51Z failed               myapp/health_page_answers expected HTTP 200, received 404
-   2026-11-15T08:23:20Z node_joined           joined from 203.0.113.11
+   myapp/health_page_answers    ok  HTTP 200 and configured content match
+   myapp/service_is_running     ok  systemd unit myapp.service is active
+   node_reports/to_hub          ok  reports reach the hub
+
+   Recent events
+   2026-11-15T08:27:51Z  recovered    myapp/health_page_answers — HTTP 200 and configured content match
+   2026-11-15T08:25:51Z  failed       myapp/health_page_answers — expected HTTP 200, received 404
+   2026-11-15T08:23:20Z  node_joined  joined from 203.0.113.11
    ```
 
    The checks are those that `sudo mmwatchdog status` shows on the node,
    as of its last report. `Watches the hub` says that the node is a
    hub-outage alerter node; such a node also has the check
-   `node_reports/to_hub`. `Recent events` lists the latest 100 events.
+   `node_reports/to_hub`. `Recent events` lists up to 15 recent events by
+   default, with a note when more exist.
 
-   **Check:** the first line says `reporting`. `exit` is the exit code that
-   `sudo mmwatchdog status` has on the node. A name that the hub does not
-   know exits with code 4: `unknown node "web03"`.
+   **Check:** the first line says `reporting` and the node's health (`ok`,
+   `failed`, or `unknown`). A name that the hub does not know exits with
+   code 4: `unknown node "web03"`.
 
 2. **Show the node's events of a time span,** such as the last hour, when
-   the latest 100 are not enough:
+   the default 15 are not enough:
 
    ```sh
    sudo mmwatchdog fleet web02 --last 1h
@@ -150,10 +158,10 @@ nodes that alert you when they cannot reach the hub.
 
    ```text
    ...
-   2026-11-15T08:36:21Z maintenance_off      every_check_group maintenance turned off by root: mmwatchdog deploy
-   2026-11-15T08:36:18Z maintenance_on       every_check_group maintenance until 2026-11-15 08:51 UTC, turned on by root: mmwatchdog deploy
-   2026-11-15T08:32:50Z recovered            node_reports/to_hub reports reach the hub again
-   2026-11-15T08:31:20Z failed               node_reports/to_hub no report from this node has reached the MMWatchdog fleet hub since 08:28 UTC; mmwatchdog status on this node shows the latest error
+   2026-11-15T08:36:21Z  maintenance_off  every_check_group — maintenance turned off by root: mmwatchdog deploy
+   2026-11-15T08:36:18Z  maintenance_on   every_check_group — maintenance until 2026-11-15 08:51 UTC, turned on by root: mmwatchdog deploy
+   2026-11-15T08:32:50Z  recovered        node_reports/to_hub — reports reach the hub again
+   2026-11-15T08:31:20Z  failed           node_reports/to_hub — no report from this node has reached the MMWatchdog fleet hub since 08:28 UTC; mmwatchdog status on this node shows the latest error
    ```
 
    `--since 2026-11-15T08:00:00Z`, with `--until`, gives a span between
@@ -176,7 +184,8 @@ says.
 
    ```text
    Node group web_servers of the fleet at 203.0.113.10:8445: 2 nodes, 1 healthy
-   web02                    silent     exit 1  last report 2026-11-15T08:36:47Z (2m25s ago)
+
+   web02  silent  failed  last report 2026-11-15T08:36:47Z (2m25s ago)
      Node groups: web_servers
    ```
 
@@ -220,10 +229,13 @@ you get, using `web02`, where MMWatchdog was stopped with
 
    ```text
    Fleet at 203.0.113.10:8445: 3 nodes, 1 healthy
-   hub01                    reporting  exit 1  cpu 0%  memory 18%  disk 9%  last report 2026-11-15T08:39:05Z (7s ago)
+
+   hub01  reporting  failed  cpu 0%  memory 18%  disk 9%  last report 2026-11-15T08:39:05Z (7s ago)
      node_reports/web02 failed since 2026-11-15T08:38:17Z: web02 has sent no report to the hub since 08:36 UTC
-   web02                    silent     exit 1  last report 2026-11-15T08:36:47Z (2m25s ago)
+
+   web02  silent     failed  last report 2026-11-15T08:36:47Z (2m25s ago)
      Node groups: web_servers
+
    Hub-outage alerter nodes: web01
    ```
 

@@ -117,13 +117,14 @@ store a number without an alert, write a check that only records.
    ```
 
    ```text
-   myapp_usage/cpu_is_recorded  ok           cpu_used_percent is 0 over 0.435s
+   myapp_usage/cpu_is_recorded     ok  cpu_used_percent is 0 over 0.435s
      Config: /etc/mmwatchdog/check_groups/myapp_usage.yml:9:7
      Rule: check every 30s, time limit per run 5s, alert after failing for 1m, recovered after healthy for 30s
      Sample window: 434.633649ms
-     Observed: 2026-11-15T07:26:01.66917046Z
-     cpu_used_percent: 0.003911340053655165 percent
-   myapp_usage/memory_is_recorded ok           memory_used_mib is 12.59
+     Observed: 2026-11-15T07:26:02Z
+     cpu_used_percent: 0.003911 percent
+
+   myapp_usage/memory_is_recorded  ok  memory_used_mib is 12.59
    ...
    ```
 
@@ -149,28 +150,26 @@ from [Record a number](#record-a-number).
    memory_used_percent, percent · fails above 90
 
      44 readings, none beyond the limit
-       07:02:16   18.56
-       07:02:42   19.43
-   ...
-       07:06:14   23.55
-   ...
-       07:17:25   18.64
-       07:17:55   17.96
+       07:02:16 to 07:17:55   44 readings within the limits (17.96 to 23.55)
      lowest 17.96 · highest 23.55 at 07:06:14 · latest 17.96 at 07:17:55
+     (use --all to list every reading)
    ```
 
    The first line names the check group and the time span, in UTC. Then
    comes one block for each measurement: the check, the measurement, its
    unit, and its limit; the number of readings and how many were beyond
-   the limit; every reading, oldest first; and the lowest, highest, and
+   the limit; the readings, oldest first; and the lowest, highest, and
    latest reading.
 
    - Without `--last`, `--since`, or `--until`, the command shows the last
      hour.
    - Leave out the check, such as `sudo mmwatchdog readings machine`, to
      see every measurement of the check group.
-   - The list is never shortened, because one short spike may explain a
-     problem. Choose a shorter time span when the list is too long.
+   - When more than 20 readings fall in the span, consecutive runs of 4 or
+     more readings within the limits compress into one line showing the
+     time span, count, and value range, while every reading beyond a limit
+     stays expanded (red on a color terminal). Add `--all` to list every
+     reading without compression.
 
    **Check:** the command exits with 0, also when readings were beyond
    their limit. It exits with 4 when it cannot read, such as for a check
@@ -273,7 +272,7 @@ from [Record a number](#record-a-number).
      the usual time between them, such as while the node was down, the
      line breaks off.
    - On a terminal, the line is red where it is beyond the limit. To turn
-     color off, set `NO_COLOR=1`, such as
+     color off, set `NO_COLOR=1` or `TERM=dumb`, such as
      `sudo NO_COLOR=1 mmwatchdog readings machine --chart`.
 
    **Check:** the chart has one drawing for each measurement, and under
@@ -439,8 +438,8 @@ node that no longer runs. Each node keeps its own readings as well.
    sudo mmwatchdog fleet readings app01 machine memory_is_below_90_percent --last 12h
    ```
 
-   The command takes the same time options, `--chart`, and `--json` as
-   `mmwatchdog readings`, and its output has the same form.
+   The command takes the same time options, `--all`, `--chart`, and
+   `--json` as `mmwatchdog readings`, and its output has the same form.
 
    **Check:** the output lists the node's readings. A node that could not
    reach the hub for a while catches up: it sends the readings that the

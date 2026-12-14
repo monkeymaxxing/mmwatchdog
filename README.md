@@ -141,15 +141,15 @@ On the node, `sudo mmwatchdog status` shows every check and what its latest
 run found. Part of its output:
 
 ```text
-myapp/health_page_answers    ok           HTTP 200 and configured content match
-myapp/service_is_running     ok           systemd unit myapp.service is active
+myapp/health_page_answers  ok  HTTP 200 and configured content match
+myapp/service_is_running   ok  systemd unit myapp.service is active
 ```
 
 Now suppose `myapp` hangs: the service still runs, but the health page no
 longer answers. Within a minute, the status line of the check changes:
 
 ```text
-myapp/health_page_answers    confirming_failure Get "http://127.0.0.1:8080/health": no answer within 5s (time_limit_per_run)
+myapp/health_page_answers  confirming_failure  Get "http://127.0.0.1:8080/health": no answer within 5s (time_limit_per_run)
 ```
 
 `confirming_failure` says that MMWatchdog has seen the failure and is
@@ -175,10 +175,10 @@ Afterwards, `sudo mmwatchdog events --last 15m` lists what happened, with
 the newest event first:
 
 ```text
-2026-11-14T23:07:32Z recovered            myapp/health_page_answers HTTP 200 and configured content match
-2026-11-14T23:06:01Z systemd_unit_restart_result myapp/health_page_answers systemd unit restart finished. The next check runs will show whether the check has recovered
-2026-11-14T23:06:01Z systemd_unit_restart_requested myapp/health_page_answers restart systemd unit myapp.service, attempt 1
-2026-11-14T23:06:01Z failed               myapp/health_page_answers Get "http://127.0.0.1:8080/health": no answer within 5s (time_limit_per_run)
+2026-11-14T23:07:32Z  recovered                       myapp/health_page_answers — HTTP 200 and configured content match
+2026-11-14T23:06:01Z  systemd_unit_restart_result     myapp/health_page_answers — systemd unit restart finished. The next check runs will show whether the check has recovered
+2026-11-14T23:06:01Z  systemd_unit_restart_requested  myapp/health_page_answers — restart systemd unit myapp.service, attempt 1
+2026-11-14T23:06:01Z  failed                          myapp/health_page_answers — Get "http://127.0.0.1:8080/health": no answer within 5s (time_limit_per_run)
 ```
 
 [The whole configuration](#the-whole-configuration) shows the other files

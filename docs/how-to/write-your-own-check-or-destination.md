@@ -269,13 +269,14 @@ that a test alert arrives.
    ```
 
    ```text
-   myapp_jobs/job_queue_is_short ok           queued_jobs is 12 (fails above 500); the module reported: 12 queued jobs
+   myapp_jobs/job_queue_is_short  ok  queued_jobs is 12 (fails above 500); the module reported: 12 queued jobs
      module queued_jobs: the project's own, Starlark
      Config: /etc/mmwatchdog/check_groups/myapp_jobs.yml:9:7
      Rule: check every 30s, time limit per run 10s, alert after failing for 1m, recovered after healthy for 30s
      Alert severity: warn
-     Observed: 2026-11-15T10:31:03.405753404Z
+     Observed: 2026-11-15T10:31:03Z
      queued_jobs: 12 count
+
    Alert deliveries: 0 waiting, 0 dropped
    ```
 
@@ -296,8 +297,10 @@ that a test alert arrives.
    ```
 
    ```text
-   myapp_jobs/job_queue_is_short failed   queued_jobs is 780 (fails above 500); the module reported: 780 queued jobs
-     Observed: 2026-11-15T10:31:42.246729786Z
+   Check group myapp_jobs
+
+   job_queue_is_short  failed  queued_jobs is 780 (fails above 500); the module reported: 780 queued jobs
+     Observed: 2026-11-15T10:31:42Z
      queued_jobs: 780 count
    mmwatchdog: one or more checks need attention
    ```

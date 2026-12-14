@@ -554,11 +554,15 @@ measurement history on the hub reaches.
   name or a subcommand such as `join-code` it is an error. The separate
   `mmwatchdog fleet readings --node-group` form compares historical readings.
 
-`mmwatchdog fleet NODE` shows the selected node's checks, incident evidence,
-maintenance, node groups, and build. The command shows the latest 100 events
-by default, or every event in the requested time span. The command
-also shows the node's join time and address, any name conflict or
-replacement, and whether the node watches the hub or prefers to.
+`mmwatchdog fleet NODE` shows the selected node sectioned into `Overview`,
+`Checks` (with non-`ok` checks first and incident evidence), and `Recent
+events`. In text output, `Recent events` shows up to 15 events by default
+(with a note to use `--last` or `--since` when more exist), or every
+retained event in the requested time span; `--json` returns up to 100
+events by default. The command also shows the node's join time and address,
+any name conflict or replacement, maintenance, node groups, build (with a
+12-character source revision), and whether the node watches the hub or
+prefers to.
 
 `--json` includes the node's checks, incident evidence,
 maintenance, node groups, build, events, join details, conflicts,

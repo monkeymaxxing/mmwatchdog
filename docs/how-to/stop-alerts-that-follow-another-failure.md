@@ -49,10 +49,10 @@ has been healthy for its `recovered_after_healthy_for`.
 
    ```text
    ...
-   myapp/health_page_answers    ok           HTTP 200 and configured content match
-   myapp/service_is_running     ok           systemd unit myapp.service is active
+   myapp/health_page_answers             ok  HTTP 200 and configured content match
+   myapp/service_is_running              ok  systemd unit myapp.service is active
    ...
-   postgres/postgres_service_is_running ok           systemd unit postgresql.service is active
+   postgres/postgres_service_is_running  ok  systemd unit postgresql.service is active
    ```
 
    The name is written as `CHECK_GROUP/CHECK`, here
@@ -153,7 +153,7 @@ has been healthy for its `recovered_after_healthy_for`.
    ```
 
    ```text
-   myapp/health_page_answers    ok           HTTP 200 and configured content match
+   myapp/health_page_answers  ok  HTTP 200 and configured content match
      Config: /etc/mmwatchdog/check_groups/myapp.yml:14:7
      Rule: check every 30s, time limit per run 5s, alert after failing for 1m, recovered after healthy for 30s
      Alert severity: sos
@@ -183,9 +183,12 @@ has been healthy for its `recovered_after_healthy_for`.
 
    ```text
    ...
-   myapp/health_page_answers    failed       expected HTTP 200, received 404
-   myapp/service_is_running     ok           systemd unit myapp.service is active
-   postgres/postgres_service_is_running failed       systemd unit postgresql.service is stopped. systemd reports no failure: the unit was stopped on request, or its program ended normally. MMWatchdog did not start the unit.
+   myapp/health_page_answers             failed  expected HTTP 200, received 404
+   postgres/postgres_service_is_running  failed  systemd unit postgresql.service is stopped. systemd reports no failure: the unit was stopped on request, or its program ended normally. MMWatchdog did not start the unit.
+
+   ...
+   myapp/service_is_running              ok      systemd unit myapp.service is active
+
    myapp/health_page_answers is failing; no alert and no recovery action while postgres/postgres_service_is_running fails
    Alert deliveries: 0 waiting, 0 dropped
    Systemd unit restarts myapp.service: 0 of 3 attempts used
@@ -205,7 +208,7 @@ has been healthy for its `recovered_after_healthy_for`.
    `sudo mmwatchdog events myapp`:
 
    ```text
-   2026-11-15T07:12:44Z failed               myapp/health_page_answers expected HTTP 200, received 404; no alert while postgres/postgres_service_is_running fails
+   2026-11-15T07:12:44Z  failed  myapp/health_page_answers — expected HTTP 200, received 404; no alert while postgres/postgres_service_is_running fails
    ```
 
    Then start the database again:
@@ -276,9 +279,9 @@ At that next run, the restart and the alert came together, in
 `sudo mmwatchdog events myapp`:
 
 ```text
-2026-11-15T07:19:15Z systemd_unit_restart_requested myapp/health_page_answers restart systemd unit myapp.service, attempt 1
-2026-11-15T07:19:15Z failed               myapp/health_page_answers expected HTTP 200, received 404
-2026-11-15T07:17:45Z failed               myapp/health_page_answers expected HTTP 200, received 404; no alert while postgres/postgres_service_is_running fails
+2026-11-15T07:19:15Z  systemd_unit_restart_requested  myapp/health_page_answers — restart systemd unit myapp.service, attempt 1
+2026-11-15T07:19:15Z  failed                          myapp/health_page_answers — expected HTTP 200, received 404
+2026-11-15T07:17:45Z  failed                          myapp/health_page_answers — expected HTTP 200, received 404; no alert while postgres/postgres_service_is_running fails
 ```
 
 The alert counts the failure from its first failed run, in the quiet time:

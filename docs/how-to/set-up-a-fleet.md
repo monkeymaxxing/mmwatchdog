@@ -272,8 +272,11 @@ the node's host name, which `hostname` prints on the node.
    ```
 
    ```text
-   machine/cpu_use_is_recorded  ok           cpu_used_percent is 0.51 over 29.484s
+   4 checks: all ok
+
+   machine/cpu_use_is_recorded  ok  cpu_used_percent is 0.51 over 29.484s
    ...
+
    Alert deliveries: 0 waiting, 0 dropped
    Fleet hub: nodes report to 203.0.113.10:8445; see mmwatchdog fleet
    ```
@@ -376,7 +379,8 @@ the node's host name, which `hostname` prints on the node.
 
     ```text
     ...
-    node_reports/to_hub          ok           reports reach the hub
+    node_reports/to_hub  ok  reports reach the hub
+
     Alert deliveries: 0 waiting, 0 dropped
     Fleet hub: 203.0.113.10:8445 as web01; last report 2026-11-15T09:26:57Z
     ```

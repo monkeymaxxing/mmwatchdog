@@ -33,12 +33,16 @@ what happened, and a fresh run of the checks.
    the result of its latest run:
 
    ```text
-   machine/cpu_use_is_recorded  ok           cpu_used_percent is 0.17 over 30.323s
-   machine/memory_is_below_90_percent ok           memory_used_percent is 17.73 (fails above 90)
-   machine/root_filesystem_is_below_85_percent ok           space_used_percent is 9.13 (fails above 85)
-   machine/root_filesystem_is_below_95_percent ok           space_used_percent is 9.13 (fails above 95)
-   myapp/health_page_answers    failed       expected HTTP 200, received 404
-   myapp/service_is_running     ok           systemd unit myapp.service is active
+   6 checks: 5 ok, 1 failed (myapp/health_page_answers)
+
+   myapp/health_page_answers                    failed  expected HTTP 200, received 404
+
+   machine/cpu_use_is_recorded                  ok      cpu_used_percent is 0.17 over 30.323s
+   machine/memory_is_below_90_percent           ok      memory_used_percent is 17.73 (fails above 90)
+   machine/root_filesystem_is_below_85_percent  ok      space_used_percent is 9.13 (fails above 85)
+   machine/root_filesystem_is_below_95_percent  ok      space_used_percent is 9.13 (fails above 95)
+   myapp/service_is_running                     ok      systemd unit myapp.service is active
+
    Alert deliveries: 0 waiting, 0 dropped
    This node sends alerts to nobody.
    ```
@@ -60,19 +64,20 @@ what happened, and a fresh run of the checks.
    ```
 
    ```text
-   myapp/health_page_answers    failed       expected HTTP 200, received 404
+   myapp/health_page_answers  failed  expected HTTP 200, received 404
      Config: /etc/mmwatchdog/check_groups/myapp.yml:13:7
      Rule: check every 30s, time limit per run 5s, alert after failing for 1m, recovered after healthy for 30s
      Alert severity: sos
      Alert severity of the open failure incident: sos
-     Observed: 2026-11-15T03:52:04.073604074Z
+     Observed: 2026-11-15T03:52:04Z
      Failure evidence:
      Confirmed incident: 5ebcbd3addb90ab46b602cbceac3c139
      Config at failure: /etc/mmwatchdog/check_groups/myapp.yml:13:7
      Waiting times: alert after failing for 1m, recovered after healthy for 30s
-     Result: failed — "expected HTTP 200, received 404"
-     Observed: 2026-11-15T03:52:04.073604074Z
-   myapp/service_is_running     ok           systemd unit myapp.service is active
+     Result: failed — expected HTTP 200, received 404
+     Observed: 2026-11-15T03:52:04Z
+
+   myapp/service_is_running   ok      systemd unit myapp.service is active
    ...
    ```
 
@@ -106,11 +111,12 @@ what happened, and a fresh run of the checks.
    evidence of the failure:
 
    ```text
-   2026-11-15T03:53:08Z recovered            myapp/health_page_answers HTTP 200 and configured content match
-     Incident: 5ebcbd3addb90ab46b602cbceac3c139
+   2026-11-15T03:53:08Z  recovered  myapp/health_page_answers — HTTP 200 and configured content match
+     Confirmed incident: 5ebcbd3addb90ab46b602cbceac3c139
      ...
-   2026-11-15T03:52:04Z failed               myapp/health_page_answers expected HTTP 200, received 404
-     Incident: 5ebcbd3addb90ab46b602cbceac3c139
+
+   2026-11-15T03:52:04Z  failed     myapp/health_page_answers — expected HTTP 200, received 404
+     Confirmed incident: 5ebcbd3addb90ab46b602cbceac3c139
      ...
    ```
 
@@ -123,10 +129,10 @@ what happened, and a fresh run of the checks.
    ```
 
    ```text
-   2026-11-15T04:00:43Z maintenance_off      every_check_group maintenance turned off by root: mmwatchdog deploy
-   2026-11-15T04:00:42Z maintenance_on       every_check_group maintenance until 2026-11-15 04:15 UTC, turned on by root: mmwatchdog deploy
-   2026-11-15T03:59:10Z recovered            myapp/health_page_answers HTTP 200 and configured content match
-   2026-11-15T03:58:10Z failed               myapp/health_page_answers expected HTTP 200, received 404
+   2026-11-15T04:00:43Z  maintenance_off  every_check_group — maintenance turned off by root: mmwatchdog deploy
+   2026-11-15T04:00:42Z  maintenance_on   every_check_group — maintenance until 2026-11-15 04:15 UTC, turned on by root: mmwatchdog deploy
+   2026-11-15T03:59:10Z  recovered        myapp/health_page_answers — HTTP 200 and configured content match
+   2026-11-15T03:58:10Z  failed           myapp/health_page_answers — expected HTTP 200, received 404
    ```
 
    `--since TIME` and `--until TIME` select a span of time instead.
@@ -146,10 +152,12 @@ what happened, and a fresh run of the checks.
    ```
 
    ```text
-   myapp/health_page_answers failed   expected HTTP 200, received 404
-     Observed: 2026-11-15T03:51:31.502932446Z
-   myapp/service_is_running ok       systemd unit myapp.service is active
-     Observed: 2026-11-15T03:51:31.509719375Z
+   Check group myapp
+
+   health_page_answers  failed  expected HTTP 200, received 404
+     Observed: 2026-11-15T03:51:32Z
+
+   service_is_running   ok      systemd unit myapp.service is active
    ```
 
    `check-now` runs each check of the group once and shows what it found,
@@ -165,10 +173,11 @@ what happened, and a fresh run of the checks.
    ```
 
    ```text
-   myapp/health_page_answers ok       HTTP 200 and configured content match
-     Observed: 2026-11-15T03:52:38.400184316Z
-   myapp/service_is_running ok       systemd unit myapp.service is active
-     Observed: 2026-11-15T03:52:38.405070239Z
+   Check group myapp
+
+   health_page_answers  ok  HTTP 200 and configured content match
+   service_is_running   ok  systemd unit myapp.service is active
+
    The runs counted as scheduled runs for check group myapp; run mmwatchdog status myapp to see the resulting check status.
    ```
 
@@ -178,7 +187,7 @@ what happened, and a fresh run of the checks.
    `confirming_recovery` until then:
 
    ```text
-   myapp/health_page_answers    confirming_recovery the latest run is healthy; the alert closes once the check has been healthy for 30s (recovered_after_healthy_for): HTTP 200 and configured content match
+   myapp/health_page_answers  confirming_recovery  the latest run is healthy; the alert closes once the check has been healthy for 30s (recovered_after_healthy_for): HTTP 200 and configured content match
    ```
 
    **Check:** `check-now` exits with 0 when every check of the group is

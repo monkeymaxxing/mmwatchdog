@@ -154,12 +154,13 @@ such as `http` or `systemd_unit_state`. Each check names one module.
    Each check has run once within `check_every` of the restart:
 
    ```text
-   myapp/health_page_answers    ok           HTTP 200 and configured content match
+   myapp/health_page_answers  ok  HTTP 200 and configured content match
      Config: /etc/mmwatchdog/check_groups/myapp.yml:13:7
      Rule: check every 30s, time limit per run 5s, alert after failing for 1m, recovered after healthy for 30s
      Alert severity: sos
-     Observed: 2026-11-15T03:50:34.08793577Z
-   myapp/service_is_running     ok           systemd unit myapp.service is active
+     Observed: 2026-11-15T03:50:34Z
+
+   myapp/service_is_running   ok  systemd unit myapp.service is active
    ...
    ```
 

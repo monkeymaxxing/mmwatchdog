@@ -383,7 +383,7 @@ command on the machine where MMX runs.
 | `mmwatchdog status [CHECK_GROUP] [--json]` | Health summary and every check's state, or one check group in detail |
 | `mmwatchdog config` | Effective configuration with sources and timings, always as JSON |
 | `mmwatchdog events [CHECK_GROUP[/CHECK]] [--last DURATION or --since TIME [--until TIME]] [--json]` | Recent events, or one check group's or one check's events with retained evidence; an empty answer says that no event matched |
-| `mmwatchdog readings CHECK_GROUP [CHECK] [--last DURATION or --since TIME [--until TIME]] [--json or --chart]` | This node's readings and summaries, even while the daemon is stopped |
+| `mmwatchdog readings CHECK_GROUP [CHECK] [--last DURATION or --since TIME [--until TIME]] [--all] [--json or --chart]` | This node's readings and summaries, even while the daemon is stopped |
 | `mmwatchdog check-now CHECK_GROUP [--json]` | Ask the daemon to observe a check group now without recording incidents, alerting, restarting, or running recovery commands |
 | `mmwatchdog check-now CHECK_GROUP --count-as-scheduled-run [--json]` | Ask the daemon to start the check group's scheduled runs now. The requested runs count as every scheduled run does. Each check's next run comes `check_every` later |
 | `mmwatchdog check-now CHECK_GROUP --without-daemon [--config-dir DIR] [--json]` | Observe a check group locally from the configuration directory |
@@ -395,8 +395,8 @@ command on the machine where MMX runs.
 | `mmwatchdog heartbeat CHECK_GROUP --bearer-token-file FILE [--receiver-url HTTPS_URL [--trusted-certificate-authority-file FILE]]` | Report a successful job to a [heartbeat](checks.md#heartbeats) check group: through the heartbeat socket of this node, or, with `--receiver-url`, to a receiver on another machine over HTTPS |
 | `mmwatchdog fleet [NODE [--last DURATION or --since TIME [--until TIME]]] [--json]` | On the hub: the [fleet view](fleet.md#fleet-view), or one node |
 | `mmwatchdog fleet --node-group NODE_GROUP [--json]` | On the hub: the fleet view of the nodes of one [node group](fleet.md#node-groups) |
-| `mmwatchdog fleet readings NODE CHECK_GROUP [CHECK] [--last DURATION or --since TIME [--until TIME]] [--json or --chart]` | On the hub: one node's retained readings |
-| `mmwatchdog fleet readings --node-group NODE_GROUP CHECK_GROUP CHECK [--last DURATION or --since TIME [--until TIME]] [--json or --chart]` | On the hub: one check across a node group, worst first with healthy nodes compressed |
+| `mmwatchdog fleet readings NODE CHECK_GROUP [CHECK] [--last DURATION or --since TIME [--until TIME]] [--all] [--json or --chart]` | On the hub: one node's retained readings |
+| `mmwatchdog fleet readings --node-group NODE_GROUP CHECK_GROUP CHECK [--last DURATION or --since TIME [--until TIME]] [--all] [--json or --chart]` | On the hub: one check across a node group, worst first with healthy nodes compressed |
 | `mmwatchdog fleet findings CHECK_GROUP/CHECK [--finding ID] [--json]` | On the hub: every node with a finding of the check, each with its exact finding and first failure time, with no limit on the count ([set a finding aside](fleet.md#set-a-finding-aside)) |
 | `mmwatchdog fleet set-aside-findings [--json]` | On the hub: each entry of `set_aside_findings.yml` in effect, with the nodes that it covers now, whether it matches no node, and how many nodes cannot check now ([set a finding aside](fleet.md#set-a-finding-aside)) |
 | `mmwatchdog fleet join-code [--json]` | On the hub: print the join code |
@@ -548,7 +548,9 @@ the observation's output, the source location, and the effective timing.
 The evidence survives recovery and removal of the check from configuration,
 so the diagnosis remains after the failing service or node is fixed.
 
-`mmwatchdog fleet NODE` also shows the node's most recent 100 retained events.
+`mmwatchdog fleet NODE` shows up to 15 recent events in text output by
+default (with a note when more of the up to 100 returned events exist),
+and up to 100 events in `--json`.
 `mmwatchdog events CHECK_GROUP` and `mmwatchdog fleet NODE` read older
 retained events with `--last DURATION`, or with
 `--since TIME` and optional `--until TIME`. An explicit span returns every
@@ -556,8 +558,12 @@ retained event in that span, including both ends. The time options have the
 [same meaning and validation as readings](../../how-to/look-back-at-measurements.md#read-the-readings).
 
 Text output replaces control characters in anything a
-check, a module, or a node produced, so terminal output cannot be spoofed or
-corrupted.
+check, a module, or a node produced before styling, so terminal output
+cannot be spoofed or corrupted (multi-line `stdout` and `stderr` blocks
+keep newlines and tabs for indented display). On a color-capable terminal
+(stdout is a TTY, `NO_COLOR` is unset or empty, and `TERM` is not `dumb`),
+operator commands apply ANSI bold and color to headings, states,
+severities, event types, limit breaches, and validation warnings.
 
 The readings commands draw the measurement history as charts with `--chart`
 ([charts of the readings](#charts-of-the-readings)).
@@ -699,8 +705,13 @@ the complete configuration selected with `--config-dir` (default
 SQLite's ordinary WAL reader locks, need no daemon, and never block the
 daemon's writes.
 
-The readings commands show every reading without shortening or averages,
-so no spike disappears. Users can narrow the requested time
+The readings commands never average readings, so no spike disappears.
+In list mode (without `--chart` or `--all`), when a measurement has more
+than 20 readings, consecutive runs of 4 or more in-limit (or only-records)
+readings with the same limit compress into one summary line showing the
+time span, count, and value range, while every reading beyond a limit
+stays expanded and a hint points to `--all`. Pass `--all` to list every
+reading without compression. Users can also narrow the requested time
 span. A successful inspection exits 0 regardless of historical failures.
 
 When limits change, each reading shows the limits at its own run.
@@ -745,10 +756,14 @@ highest_temperature_celsius, degrees Celsius · fails above 90
   reading count. For a measurement that only records, the count line gives
   only the reading count.
 
-  Without `--chart`, the node's summary lists every reading, one line each,
+  Without `--chart`, the node's summary lists readings, one line each,
   with `above the limit` or `below the limit` beside a reading that breaches
-  a limit. With `--chart`, the node's summary lists consecutive sequences of
-  readings beyond the limit instead of individual readings.
+  a limit (red on a color terminal). When more than 20 readings appear in
+  list mode and `--all` is not set, consecutive runs of 4 or more readings
+  within the limits (or with no limit) compress into a summary line with
+  time span, count, and value range, and `(use --all to list every reading)`
+  follows the summary. With `--chart`, the node's summary lists consecutive
+  sequences of readings beyond the limit instead of individual readings.
 
   For a node group, each node's name starts the node's count line, and a
   node without readings says why. The worst node comes first.
@@ -759,9 +774,10 @@ highest_temperature_celsius, degrees Celsius · fails above 90
   has the date. **Numbers** have four significant digits and no exponent,
   such as `37.25`, `0.01407`, and `123457`. The unit is in the block's
   title, not on every value.
-- **On a terminal,** the title is bold, and the chart's axes, its labels,
-  and its legend are dim, so the readings stand out. Output to a file or a
-  pipe, and output with `NO_COLOR` set, has no styling.
+- **On a terminal,** the title is bold, breach labels are red, and the
+  chart's axes, its labels, and its legend are dim, so the readings stand
+  out. Output to a file or a pipe, and output with `NO_COLOR` set or
+  `TERM=dumb`, has no styling.
 
 ### Charts of the readings
 
@@ -842,7 +858,7 @@ and a program has no use for a drawing. The
   The nodes' summaries follow the chart, worst first.
 - **Color only as an aid.** On a terminal, the line is red in the columns
   beyond the limit, and so are their `▲` marks. Nothing in the chart needs
-  color to be read, and the environment variable `NO_COLOR` turns color
+  color to be read, and `NO_COLOR` or `TERM=dumb` turns color
   off.
 - **The legend is two short lines:** the symbols, each with a few words
   (`╌ limit`, `▲ beyond the limit`), then how long one column is and, for a
@@ -994,9 +1010,11 @@ the crash-loop window, and record retention:
   system-clock reading when the recorded occurrence happened. Examples
   include event times and observation times. A person compares recorded
   event and observation times with other programs' logs, which show the
-  system clock too. The node monitoring process runs in UTC, so the process's
-  log lines show UTC times without a zone mark, regardless of the node's
-  time zone.
+  system clock too. The node monitoring process runs in UTC; when
+  `JOURNAL_STREAM` is set (under systemd), `mmwatchdog daemon` omits Go's
+  date and time prefix so journald does not record duplicate timestamps.
+  Otherwise the process's log lines show UTC times without a zone mark,
+  regardless of the node's time zone.
 
   Displayed deadlines keep the system-clock readings assigned when MMWatchdog
   set the deadlines. Examples include a maintenance window's end, a

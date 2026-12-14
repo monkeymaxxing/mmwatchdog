@@ -86,8 +86,8 @@ A check group can have both blocks.
      sends no alert; it appears only in `mmwatchdog events` and `status`:
 
      ```text
-     2026-11-15T04:38:52Z systemd_unit_restart_result myapp/health_page_answers systemd unit restart finished. The next check runs will show whether the check has recovered
-     2026-11-15T04:38:52Z systemd_unit_restart_requested myapp/health_page_answers restart systemd unit myapp.service, attempt 1
+     2026-11-15T04:38:52Z  systemd_unit_restart_result     myapp/health_page_answers — systemd unit restart finished. The next check runs will show whether the check has recovered
+     2026-11-15T04:38:52Z  systemd_unit_restart_requested  myapp/health_page_answers — restart systemd unit myapp.service, attempt 1
      ```
 
    - **Equal:** the restart and the alert come at the same failed run.
@@ -186,11 +186,13 @@ A check group can have both blocks.
    ```
 
    ```text
-   2026-11-15T04:50:27Z recovered            myapp/health_page_answers HTTP 200 and configured content match
+   2026-11-15T04:50:27Z  recovered                       myapp/health_page_answers — HTTP 200 and configured content match
      ...
-   2026-11-15T04:49:27Z systemd_unit_restart_result myapp/health_page_answers systemd unit restart finished. The next check runs will show whether the check has recovered
-   2026-11-15T04:49:27Z systemd_unit_restart_requested myapp/health_page_answers restart systemd unit myapp.service, attempt 1
-   2026-11-15T04:49:27Z failed               myapp/health_page_answers Get "http://127.0.0.1:8080/health": no answer within 5s (time_limit_per_run)
+
+   2026-11-15T04:49:27Z  systemd_unit_restart_result     myapp/health_page_answers — systemd unit restart finished. The next check runs will show whether the check has recovered
+   2026-11-15T04:49:27Z  systemd_unit_restart_requested  myapp/health_page_answers — restart systemd unit myapp.service, attempt 1
+
+   2026-11-15T04:49:27Z  failed                          myapp/health_page_answers — Get "http://127.0.0.1:8080/health": no answer within 5s (time_limit_per_run)
      ...
    ```
 
@@ -354,11 +356,12 @@ four timings at the top of the check group.
    ```
 
    ```text
-   2026-11-15T04:44:08Z recovery_command_result root_filesystem/root_filesystem_is_below_90_percent recovery command finished with exit code 0
-     Observed: 2026-11-15T04:44:08.211087112Z
+   2026-11-15T04:44:08Z  recovery_command_result   root_filesystem/root_filesystem_is_below_90_percent — recovery command finished with exit code 0
+     Observed: 2026-11-15T04:44:08Z
      Exit code: 0
-     stdout: "/var/cache/myapp/old-export.bin\n"
-   2026-11-15T04:44:08Z recovery_command_started root_filesystem/root_filesystem_is_below_90_percent run recovery command, attempt 1
+     stdout: /var/cache/myapp/old-export.bin
+
+   2026-11-15T04:44:08Z  recovery_command_started  root_filesystem/root_filesystem_is_below_90_percent — run recovery command, attempt 1
    ```
 
    `sudo mmwatchdog status` counts the attempts:
@@ -434,7 +437,7 @@ four timings at the top of the check group.
   tool. The events show one line for the failing time:
 
   ```text
-  2026-11-15T04:42:30Z systemd_unit_restart_withheld myapp/health_page_answers no restart: systemd unit myapp.service is stopped, and MMWatchdog never starts a stopped unit
+  2026-11-15T04:42:30Z  systemd_unit_restart_withheld  myapp/health_page_answers — no restart: systemd unit myapp.service is stopped, and MMWatchdog never starts a stopped unit
   ```
 
   The alert still goes out, from a check of the unit's state:

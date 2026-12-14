@@ -72,6 +72,17 @@ mmwatchdog: flag provided but not defined: -bogus
 prints the same list of flags and exits with 0. A flag can stand before or after the check group's name. A flag's value
 goes after a space or after `=`: `--last 2h` and `--last=2h` are the same.
 
+### Terminal styling
+
+When standard output is a terminal, operator commands use ANSI bold and
+color to highlight headings, check and node states, alert severities,
+event types, limit breaches, and validation warnings. Output sent to a
+pipe or file is plain text, and setting `NO_COLOR` to any non-empty value
+or `TERM=dumb` disables styling. Untrusted text from checks, modules, and
+joined nodes has control characters replaced before styling so it cannot
+inject terminal escape sequences; multi-line `stdout` and `stderr` blocks
+keep newlines and tabs for indented display.
+
 ### Time spans
 
 `events`, `fleet NODE`, `readings`, and `fleet readings` take the same
@@ -85,7 +96,9 @@ Times in the output are UTC.
 | `--until TIME` | The end of the span. It needs `--since`. Without `--until`, the span ends when the command starts. |
 
 Without a time flag, `readings` and `fleet readings` show the last hour,
-and `events` and `fleet NODE` show the latest 100 events. A wrong time is
+`events` shows the latest 100 events, and `fleet NODE` shows up to 15
+recent events in text output (up to 100 in `--json`, with a note when
+more are available via `--last` or `--since`). A wrong time is
 refused with exit code 4:
 
 ```text
@@ -103,20 +116,30 @@ whether MMWatchdog is using a recovery action or a maintenance window.
 
 ```text
 $ sudo mmwatchdog status
-commands_page_example/a_check_with_a_long_name_so_that_its_alert_title_gets_shortened_ ok           command exited 0
-commands_page_example/marker_file_exists confirming_failure the latest run is healthy, but runs have failed since 10:28:43 UTC; the check counts as failing until it has been healthy for 30s (recovered_after_healthy_for), so that a check that fails on and off still alerts: command exited 0
-machine/cpu_use_is_recorded  ok           cpu_used_percent is 0.33 over 30.099s
-machine/memory_is_below_90_percent ok           memory_used_percent is 19.3 (fails above 90)
-machine/root_filesystem_is_below_85_percent ok           space_used_percent is 9.75 (fails above 85)
-machine/root_filesystem_is_below_95_percent ok           space_used_percent is 9.75 (fails above 95)
-node_reports/to_hub          ok           reports reach the hub
+7 checks: 6 ok, 1 other (commands_page_example/marker_file_exists)
+
+commands_page_example/marker_file_exists     confirming_failure  the latest run is healthy, but runs have failed since 10:28:43 UTC; the check counts as failing until it has been healthy for 30s (recovered_after_healthy_for), so that a check that fails on and off still alerts: command exited 0
+
+commands_page_example/a_check_with_a_long_name_so_that_its_alert_title_gets_shortened_  ok                  command exited 0
+machine/cpu_use_is_recorded                  ok                  cpu_used_percent is 0.33 over 30.099s
+machine/memory_is_below_90_percent           ok                  memory_used_percent is 19.3 (fails above 90)
+machine/root_filesystem_is_below_85_percent  ok                  space_used_percent is 9.75 (fails above 85)
+machine/root_filesystem_is_below_95_percent  ok                  space_used_percent is 9.75 (fails above 95)
+node_reports/to_hub                          ok                  reports reach the hub
+
 Alert deliveries: 0 waiting, 0 dropped
 Recovery command commands_page_example: 1 of 1 attempts used; exit 0
 Fleet hub: 203.0.113.11:8445 as web01; last report 2026-11-15T10:29:03Z
 ```
 
+The first line summarizes the check counts. Checks that are not `ok` appear
+first (`failed`, then `unknown`, then transitional states such as
+`confirming_failure`), separated by a blank line from the `ok` checks.
 Each check has one line: `CHECK_GROUP/CHECK`, its
-[state](#check-states), and the message of its latest run. In this
+[state](#check-states), and the message of its latest run, with column
+widths sized to the names and states shown (name alignment caps at 44
+characters so one unusually long check name does not push every other row
+across the screen). In this
 example, the node `web01` has joined a hub, so the check
 `node_reports/to_hub` says whether the node's reports reach the hub. The
 check `marker_file_exists` failed one run, and a recovery command fixed
@@ -145,22 +168,29 @@ run with output and measurements, and the evidence of each open incident.
 
 ```text
 $ sudo mmwatchdog status commands_page_example
-commands_page_example/a_check_with_a_long_name_so_that_its_alert_title_gets_shortened_ ok           command exited 0
-  Config: /etc/mmwatchdog/check_groups/commands-page.yml:11:7
-  Rule: check every 30s, time limit per run 5s, alert after failing for 10m, recovered after healthy for 30s
-  Alert severity: info
-  Observed: 2026-11-15T10:29:14.173371061Z
-  Exit code: 0
-commands_page_example/marker_file_exists confirming_failure the latest run is healthy, but runs have failed since 10:28:43 UTC; the check counts as failing until it has been healthy for 30s (recovered_after_healthy_for), so that a check that fails on and off still alerts: command exited 0
+commands_page_example/marker_file_exists  confirming_failure  the latest run is healthy, but runs have failed since 10:28:43 UTC; the check counts as failing until it has been healthy for 30s (recovered_after_healthy_for), so that a check that fails on and off still alerts: command exited 0
   Config: /etc/mmwatchdog/check_groups/commands-page.yml:8:7
   Rule: check every 30s, time limit per run 5s, alert after failing for 10m, recovered after healthy for 30s
   Alert severity: info
-  Observed: 2026-11-15T10:29:14.173421525Z
+  Observed: 2026-11-15T10:29:14Z
   Exit code: 0
+
+commands_page_example/a_check_with_a_long_name_so_that_its_alert_title_gets_shortened_  ok                  command exited 0
+  Config: /etc/mmwatchdog/check_groups/commands-page.yml:11:7
+  Rule: check every 30s, time limit per run 5s, alert after failing for 10m, recovered after healthy for 30s
+  Alert severity: info
+  Observed: 2026-11-15T10:29:14Z
+  Exit code: 0
+
 Alert deliveries: 0 waiting, 0 dropped
 Recovery command commands_page_example: 1 of 1 attempts used; exit 0
 Fleet hub: 203.0.113.11:8445 as web01; last report 2026-11-15T10:29:03Z
 ```
+
+- Observation timestamps (`Observed:`) are rounded to whole UTC seconds,
+  measurement values use four significant digits, and multi-line `stdout`
+  or `stderr` output is printed as an indented block rather than a quoted
+  one-line string.
 
 - A heartbeat check shows `Rule: next heartbeat due by TIME` and
   `Last heartbeat: TIME` instead of the timings.
@@ -237,20 +267,27 @@ message.
 
 ```text
 $ sudo mmwatchdog events commands_page_example
-2026-11-15T10:29:31Z maintenance_off      commands_page_example maintenance turned off by deploy: trying the commands page
-2026-11-15T10:29:31Z maintenance_on       commands_page_example maintenance until 2026-11-15 10:39 UTC, turned on by deploy: trying the commands page
-2026-11-15T10:29:31Z recovery_attempts_reset commands_page_example operator reset recovery attempts
-2026-11-15T10:29:14Z recovery_command_result commands_page_example/marker_file_exists recovery command finished with exit code 0
-  Observed: 2026-11-15T10:29:14.073825758Z
+2026-11-15T10:29:31Z  maintenance_off           commands_page_example — maintenance turned off by deploy: trying the commands page
+2026-11-15T10:29:31Z  maintenance_on            commands_page_example — maintenance until 2026-11-15 10:39 UTC, turned on by deploy: trying the commands page
+2026-11-15T10:29:31Z  recovery_attempts_reset   commands_page_example — operator reset recovery attempts
+
+2026-11-15T10:29:14Z  recovery_command_result   commands_page_example/marker_file_exists — recovery command finished with exit code 0
+  Observed: 2026-11-15T10:29:14Z
   Exit code: 0
-2026-11-15T10:29:14Z recovery_command_started commands_page_example/marker_file_exists run recovery command, attempt 1
+
+2026-11-15T10:29:14Z  recovery_command_started  commands_page_example/marker_file_exists — run recovery command, attempt 1
 ```
 
+- Event types align dynamically to the widest type shown, and ` — `
+  separates what the event is about from its message.
 - Without a check group, the command shows every event of the node, one
   line each. With a check group, it also shows the incident of each event
-  and the evidence below it: the output of a recovery command, or the run
-  that opened an incident. Evidence stays in the history after recovery,
-  and after the check group is removed from the configuration.
+  and the evidence below it (separated by blank lines): the output of a
+  recovery command, or the run that opened an incident. When the evidence
+  already prints `Confirmed incident:` with the same incident ID, the
+  duplicate `Incident:` line is omitted. Evidence stays in the history
+  after recovery, and after the check group is removed from the
+  configuration.
 - With `CHECK_GROUP/CHECK`, such as `notes_app/notes_service_is_running`,
   the command shows only the events of that check, from the events of its
   check group.
@@ -280,18 +317,21 @@ wait.
 
 ```text
 $ sudo mmwatchdog check-now commands_page_example
-commands_page_example/a_check_with_a_long_name_so_that_its_alert_title_gets_shortened_ ok       command exited 0
-  Observed: 2026-11-15T10:28:43.971704373Z
-  Exit code: 0
-commands_page_example/marker_file_exists failed   command exited 1
-  Observed: 2026-11-15T10:28:44.044007802Z
+Check group commands_page_example
+
+a_check_with_a_long_name_so_that_its_alert_title_gets_shortened_  ok      command exited 0
+
+marker_file_exists  failed  command exited 1
+  Observed: 2026-11-15T10:28:44Z
   Exit code: 1
 mmwatchdog: one or more checks need attention
 ```
 
-Below each check, the output shows what the run produced: its output on
-standard output and standard error, its exit code, its measurements, and
-when it ran.
+The check group header prints once at the top, and each check is listed by
+its own name. Healthy (`ok`) checks omit `Observed:` and `Exit code: 0` so
+only output, measurements, or findings appear below them. Failing and
+unknown checks show when they ran, their exit code, standard output and
+standard error, findings, and measurements.
 
 **Without a flag, the run counts for nothing.** `check-now` records no
 incident, sends no alert, restarts no service, and runs no recovery
@@ -355,12 +395,17 @@ says what each line means, and how to read a reading beyond its limit.
   `mmwatchdog: readings requires access to root's measurement history; run with sudo`.
 - It finds the file through `state_dir` in the configuration, and creates
   no missing file.
-- It never shortens the list, because a short spike may explain a
-  problem. Choose a shorter span when the output is too long.
+- When a list has more than 20 readings, consecutive runs of 4 or more
+  readings within their limits (or with no limit) are compressed into one
+  summary line showing the time span, count, and value range, while every
+  reading beyond a limit stays expanded (highlighted in red on a color
+  terminal) and a hint notes `--all`. Pass `--all` to list every reading
+  without compression.
 - Times are to the second. The date appears only when the span covers
   more than one UTC day, such as `Oct 22 17:30:50`. Values have four
   significant digits, such as `37.25`, and the unit is in the
-  measurement's title. On a terminal, the title is bold.
+  measurement's title. On a terminal, the title is bold and breach labels
+  are red.
 - Each reading is judged by the limits that were recorded with it, not by
   the configuration of today. A reading equal to its limit is within the
   limit.
@@ -373,6 +418,7 @@ says what each line means, and how to read a reading beyond its limit.
 | Flag | Use |
 |---|---|
 | `--last`, `--since`, `--until` | A [time span](#time-spans). The default is `--last 1h`. |
+| `--all` | Lists every reading without compressing long in-limit spans. |
 | `--chart` | Draws each measurement as a chart instead of listing its readings. [Read the readings](../how-to/look-back-at-measurements.md#read-the-readings) shows one. |
 | `--json` | See below. `--json` and `--chart` cannot be used together. |
 | `--config-dir DIR` | The configuration whose `state_dir` holds the history. |
@@ -416,7 +462,8 @@ runs.
 ```text
 $ sudo mmwatchdog validate
 Valid configuration: 2 check groups; alert destinations come from the hub
-An alert title has at most 120 characters. For node web01, MMWatchdog will shorten the alert titles listed below; shorten the check group name or check name to keep the full title:
+
+Warning: An alert title has at most 120 characters. For node web01, MMWatchdog will shorten the alert titles listed below; shorten the check group name or check name to keep the full title:
   commands_page_example/a_check_with_a_long_name_so_that_its_alert_title_gets_shortened_: the check's longest alert title has 132 characters and will be sent as: web01: MMWatchdog still cannot check commands_page_example/a_check_with_a_long_name_so_that_its_alert_title_ge…, now SOS
 ```
 
@@ -500,8 +547,9 @@ configuration, and deploy again.
 A validation warning is a remark about a valid configuration that will
 probably not do what you expect. A warning never makes the configuration
 invalid: `validate` prints it and exits with 0, and `reload` prints it and
-uses the configuration. Each warning names every check, unit, filesystem,
-or destination that it is about, one on a line.
+uses the configuration. Each warning starts with `Warning: ` (yellow on a
+color terminal), is separated by a blank line, and names every check,
+unit, filesystem, or destination that it is about, one on a line.
 
 | MMWatchdog warns when | The warning starts with | List in `--json` |
 |---|---|---|
@@ -540,7 +588,8 @@ configuration that it has, and the command prints the error.
 ```text
 $ sudo mmwatchdog reload
 The configuration is active.
-An alert title has at most 120 characters. For node web01, MMWatchdog will shorten the alert titles listed below; shorten the check group name or check name to keep the full title:
+
+Warning: An alert title has at most 120 characters. For node web01, MMWatchdog will shorten the alert titles listed below; shorten the check group name or check name to keep the full title:
   commands_page_example/a_check_with_a_long_name_so_that_its_alert_title_gets_shortened_: the check's longest alert title has 132 characters and will be sent as: web01: MMWatchdog still cannot check commands_page_example/a_check_with_a_long_name_so_that_its_alert_title_ge…, now SOS
 ```
 
@@ -804,43 +853,50 @@ Hub-outage alerter nodes: web01, web02
 ```
 
 The first line counts the nodes and the healthy ones. Each node that is
-not healthy gets its own lines, with its state and its problems. A finding
+not healthy gets its own lines (separated by blank lines), with its state,
+health (`ok`, `failed`, or `unknown`), and problems. A finding
 below `sos` that the hub [sets aside](#mmwatchdog-fleet-set-aside-findings)
 does not make its node unhealthy: all such findings share one line, such
 as `Set aside: 1 finding on 5000 nodes`. Below
 come the hub-outage alerter nodes, the joined nodes that alert when the
-hub stays unreachable, and then maintenance windows, the hub's
-measurement history when its size limit cut it short, refused joins, and
-storage problems.
+hub stays unreachable (with `(preferred)` beside a node that sets
+`prefer_this_node_as_hub_outage_alerter`), and then maintenance windows,
+the hub's measurement history when its size limit cut it short, refused
+joins, and storage problems.
 
 The forms:
 
 | Form | What it shows |
 |---|---|
 | `mmwatchdog fleet` | Every node, problems expanded. |
-| `mmwatchdog fleet NODE` | One node in detail: its contact, node groups, build, node resources, alert deliveries, each check with its state and evidence, and its recent events. `--last`, `--since`, and `--until` choose the events: see [Time spans](#time-spans). |
+| `mmwatchdog fleet NODE` | One node in detail, sectioned into `Overview`, `Checks`, and `Recent events` (up to 15 events by default, with a note when more exist). `--last`, `--since`, and `--until` show all retained events in that span: see [Time spans](#time-spans). |
 | `mmwatchdog fleet --node-group NODE_GROUP` | Only the nodes of one node group. It takes no node name. |
 
 ```text
 $ sudo mmwatchdog fleet web01
-web01: reporting, exit 0
+web01: reporting, ok
+
+Overview
   Contact: last report 2026-11-15T10:29:33Z (13s ago)
   Joined: 2026-11-15T09:26:27Z from 203.0.113.12
   Node groups: none
   Watches the hub
-  Build: mmwatchdog 0.1.0 (ad75e5909a0af9b03215d2b2ac4c5bdfa9a56777, linux/amd64); configuration 60181a67fbfd
+  Build: mmwatchdog 0.1.0 (ad75e5909a0a, linux/amd64); configuration 60181a67fbfd
   Node resources: cpu 3%  memory 19%  disk 10%
   Alert deliveries: 0 waiting, 0 dropped
-commands_page_example/a_check_with_a_long_name_so_that_its_alert_title_gets_shortened_ ok           command exited 0
-commands_page_example/marker_file_exists ok           command exited 0
-machine/cpu_use_is_recorded  ok           cpu_used_percent is 0.33 over 30.099s
-machine/memory_is_below_90_percent ok           memory_used_percent is 19.3 (fails above 90)
-machine/root_filesystem_is_below_85_percent ok           space_used_percent is 9.75 (fails above 85)
-machine/root_filesystem_is_below_95_percent ok           space_used_percent is 9.75 (fails above 95)
-node_reports/to_hub          ok           reports reach the hub
-Recent events:
-2026-11-15T10:29:31Z notice                Test of the commands page. Nothing is wrong.
-2026-11-15T10:29:31Z maintenance_off      commands_page_example maintenance turned off by deploy: trying the commands page
+
+Checks
+commands_page_example/a_check_with_a_long_name_so_that_its_alert_title_gets_shortened_  ok  command exited 0
+commands_page_example/marker_file_exists     ok  command exited 0
+machine/cpu_use_is_recorded                  ok  cpu_used_percent is 0.33 over 30.099s
+machine/memory_is_below_90_percent           ok  memory_used_percent is 19.3 (fails above 90)
+machine/root_filesystem_is_below_85_percent  ok  space_used_percent is 9.75 (fails above 85)
+machine/root_filesystem_is_below_95_percent  ok  space_used_percent is 9.75 (fails above 95)
+node_reports/to_hub                          ok  reports reach the hub
+
+Recent events
+2026-11-15T10:29:31Z  notice           Test of the commands page. Nothing is wrong.
+2026-11-15T10:29:31Z  maintenance_off  commands_page_example — maintenance turned off by deploy: trying the commands page
 ...
 ```
 
@@ -972,8 +1028,8 @@ joined nodes sent, in the same form as
 [`mmwatchdog readings`](#mmwatchdog-readings):
 
 ```text
-mmwatchdog fleet readings NODE CHECK_GROUP [CHECK] [--last DURATION | --since TIME [--until TIME]] [--config-dir DIR] [--json | --chart]
-mmwatchdog fleet readings --node-group NODE_GROUP CHECK_GROUP CHECK [--last DURATION | --since TIME [--until TIME]] [--config-dir DIR] [--json | --chart]
+mmwatchdog fleet readings NODE CHECK_GROUP [CHECK] [--last DURATION | --since TIME [--until TIME]] [--config-dir DIR] [--all] [--json | --chart]
+mmwatchdog fleet readings --node-group NODE_GROUP CHECK_GROUP CHECK [--last DURATION | --since TIME [--until TIME]] [--config-dir DIR] [--all] [--json | --chart]
 ```
 
 ```text
@@ -1015,12 +1071,13 @@ mmwatchdog fleet findings CHECK_GROUP/CHECK [--finding ID] [--json]
 ```text
 $ sudo mmwatchdog fleet findings installed_packages/known_exploited_flaws
 installed_packages/known_exploited_flaws: 1 finding on 3 nodes
+
 CVE-2026-123158 openssh
   Debian:13 CVE-2026-123158 openssh 1:10.0p1-7+deb13u4; fixed version: none: 2 nodes
-    app001                   failed       warn  failing since 2026-11-22T22:51:12Z set aside (Needs musl without PAM)
-    db01                     failed       sos   failing since 2026-11-22T22:52:12Z
+    app001  failed  warn  failing since 2026-11-22T22:51:12Z  set aside (Needs musl without PAM)
+    db01    failed  sos   failing since 2026-11-22T22:52:12Z
   no exact finding: 1 node
-    util01                   failed       warn  failing since 2026-11-23T00:14:00Z (node silent)
+    util01  failed  warn  failing since 2026-11-23T00:14:00Z  (node silent)
 ```
 
 - For each finding, the command lists its exact findings, and below each
@@ -1059,23 +1116,23 @@ installed_packages/known_exploited_flaws: CVE-2026-123158 openssh
   Reason: Needs musl without PAM; every server with this exact finding runs glibc and sshd links PAM. Debian rates it unimportant.
   Investigation note: triage_agent_notes/2026-11-23_openssh_package_warning_on_app001.md
   Set aside by triage agent (MMHotline run b82fdd8b) on 2026-11-23
-  Covers 2 nodes now: app001, web01
-  Matches a node now
-  Nodes that cannot check now: 0
+  Status: active — covers 2 nodes (app001, web01)
 ```
 
 Without an entry, the command prints
 `No finding is set aside: the hub has no entry in /etc/mmwatchdog/set_aside_findings.yml.`
 
 For each entry the command shows its check, finding, exact finding,
-reason, investigation note, who set it aside, and when, and:
+reason, investigation note, who set it aside, and when, followed by a
+`Status:` line reporting:
 
-- how many nodes the entry covers now, with up to 20 of them;
-- whether the entry matches no node now, over every node's latest saved
-  report, also the hub's and those of silent nodes;
-- how many nodes cannot check now: nodes whose check is `unknown` or has
-  an open cannot-check incident, nodes that wait for their first report, and nodes without a saved report.
-  Remove an entry only when it matches no node and this count is 0,
+- `active — covers N nodes (...)` (naming up to 20 covered nodes), or
+  `stale — matches no node now` when no node's latest saved report
+  (including the hub's and silent nodes') matches the entry;
+- `; N node(s) cannot check` appended when any node cannot check now
+  (nodes whose check is `unknown` or has an open cannot-check incident,
+  nodes waiting for their first report, and nodes without a saved report).
+  Remove an entry only when it is `stale` and no node cannot check,
   because one of those nodes may still have the exact finding.
 
 An entry covers only incidents below `sos`; a node whose finding is `sos`
@@ -1188,12 +1245,15 @@ directory, and `Starlark` or `executable`.
 ```text
 $ mmwatchdog module-usage
 Core modules (built into MMWatchdog)
-  node_filesystem   /etc/mmwatchdog/check_groups/node.yml:19, /etc/mmwatchdog/check_groups/node.yml:25
-  node_resource     /etc/mmwatchdog/check_groups/node.yml:10, /etc/mmwatchdog/check_groups/node.yml:13
+  node_filesystem   check_groups/node.yml:19, check_groups/node.yml:25
+  node_resource     check_groups/node.yml:10, check_groups/node.yml:13
 
 This node has joined a hub, and its alert destinations come from the hub. Run mmwatchdog module-usage on the hub to see the modules of the destinations.
 ```
 
+- Call sites inside `--config-dir` are shown relative to that directory
+  (falling back to the full path otherwise) and wrap onto indented lines
+  to fit the terminal width.
 - An executable of your own has two more lines:
   `MMWatchdog does not see what an executable does on this node.` and
   `The local node must provide everything the executable needs.` A
@@ -1233,7 +1293,9 @@ Exit codes: `run-starlark-module` 0, or 4 for a script with an error.
 
 It refuses to start without root, and on a machine that systemd did not
 start, because the checks of systemd units, the restarts, and the checks
-of the journal need systemd. [Installed files](installed-files.md#the-program-and-the-service)
+of the journal need systemd. When `JOURNAL_STREAM` is set (as under
+systemd), `daemon` omits Go's own date and time log prefix so journald
+does not record duplicate timestamps. [Installed files](installed-files.md#the-program-and-the-service)
 shows the unit.
 
 ## mmwatchdog version and help
@@ -1256,8 +1318,11 @@ $ mmwatchdog version --json
 ```
 
 `mmwatchdog help`, `mmwatchdog --help`, and `mmwatchdog` alone print every
-command form and the exit codes, and exit with 0. An unknown command exits
-with 4: `mmwatchdog: unknown command "nosuch"; use mmwatchdog --help`.
+command form grouped by task (`Checking and inspecting this node`,
+`Configuration and service control`, `Maintenance, recovery, alerts, and
+heartbeats`, `Fleet hub`, and `Modules`) along with the exit codes, and
+exit with 0. An unknown command exits with 4:
+`mmwatchdog: unknown command "nosuch"; use mmwatchdog --help`.
 
 ## Exit codes
 

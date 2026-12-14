@@ -172,10 +172,11 @@ and a check group named `nightly_backup`.
    ```
 
    ```text
-   nightly_backup/heartbeat     waiting_for_first_heartbeat no heartbeat has arrived yet
+   nightly_backup/heartbeat  waiting_for_first_heartbeat  no heartbeat has arrived yet
      Config: /etc/mmwatchdog/check_groups/nightly_backup.yml:4:5
      Rule: next heartbeat due by 2026-11-16T10:39:09Z
      Alert severity: sos
+
    Alert deliveries: 0 waiting, 0 dropped
    ```
 
@@ -278,7 +279,7 @@ and a check group named `nightly_backup`.
    ```
 
    ```text
-   nightly_backup/heartbeat     ok           heartbeat received
+   nightly_backup/heartbeat  ok  heartbeat received
      Config: /etc/mmwatchdog/check_groups/nightly_backup.yml:4:5
      Rule: next heartbeat due by 2026-11-16T10:39:19Z
      Last heartbeat: 2026-11-15T08:39:19Z
@@ -322,11 +323,12 @@ reminders, as for any other check. On the node,
 recovery, newest first:
 
 ```text
-2026-11-15T08:46:13Z failed               nightly_backup/heartbeat heartbeat overdue: last heartbeat 2026-11-15T08:43:13Z; expected within 3m; deadline 2026-11-15T08:46:13Z
-  Incident: ec73a244a7399a5dbca926455de7c7a2
+2026-11-15T08:46:13Z  failed     nightly_backup/heartbeat — heartbeat overdue: last heartbeat 2026-11-15T08:43:13Z; expected within 3m; deadline 2026-11-15T08:46:13Z
+  Confirmed incident: ec73a244a7399a5dbca926455de7c7a2
   ...
-2026-11-15T08:43:13Z recovered            nightly_backup/heartbeat heartbeat received
-  Incident: 9ee98951e1a91669a84aba14af3a736a
+
+2026-11-15T08:43:13Z  recovered  nightly_backup/heartbeat — heartbeat received
+  Confirmed incident: 9ee98951e1a91669a84aba14af3a736a
   ...
 ```
 

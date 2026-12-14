@@ -118,9 +118,9 @@ a check. When `health_page_answers` has failed for one minute, MMWatchdog
 restarts `myapp.service`, and `sudo mmwatchdog events myapp` shows it:
 
 ```text
-2026-11-15T04:09:11Z systemd_unit_restart_result myapp/health_page_answers systemd unit restart finished. The next check runs will show whether the check has recovered
-2026-11-15T04:09:10Z systemd_unit_restart_requested myapp/health_page_answers restart systemd unit myapp.service, attempt 1
-2026-11-15T04:09:10Z failed               myapp/health_page_answers expected HTTP 200, received 404
+2026-11-15T04:09:11Z  systemd_unit_restart_result     myapp/health_page_answers — systemd unit restart finished. The next check runs will show whether the check has recovered
+2026-11-15T04:09:10Z  systemd_unit_restart_requested  myapp/health_page_answers — restart systemd unit myapp.service, attempt 1
+2026-11-15T04:09:10Z  failed                          myapp/health_page_answers — expected HTTP 200, received 404
 ```
 
 ## After the first hour

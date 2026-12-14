@@ -43,7 +43,7 @@ for its file name in all packages.
 
 | Topic | Files | What the files explain |
 | --- | --- | --- |
-| Commands and startup | [`cmd/mmwatchdog/main.go`](../../cmd/mmwatchdog/main.go), [`fleet.go`](../../cmd/mmwatchdog/fleet.go) | CLI commands, daemon startup, and local API requests |
+| Commands and startup | [`cmd/mmwatchdog/main.go`](../../cmd/mmwatchdog/main.go), [`fleet.go`](../../cmd/mmwatchdog/fleet.go), [`style.go`](../../cmd/mmwatchdog/style.go) | CLI commands, TTY styling and column alignment, daemon startup, and local API requests |
 | Configuration | [`internal/config/config.go`](../../internal/config/config.go), [`source.go`](../../internal/checksandalerts/source.go), [`settings.go`](../../internal/checksandalerts/settings.go) | Configuration types, validation, defaults, and source locations; the settings of a check group, a check, and a destination |
 | Check modules | [`module.go`](../../internal/checksandalerts/module.go), [`checkmodules.go`](../../internal/checksandalerts/checkmodules.go), `check_NAME.go` | What every check module implements, the registry with one line for each core module, and one file for each module with its inputs, its checks, and its code |
 | Destination modules | [`destination.go`](../../internal/checksandalerts/destination.go), [`destinationmodules.go`](../../internal/checksandalerts/destinationmodules.go), `destination_NAME.go` | The core destination modules: `webhook`, `email`, `system_log`, and `mmhotline`. The registry has one line per module. Each module's file holds the inputs, input checks, and code |

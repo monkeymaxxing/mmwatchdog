@@ -247,14 +247,16 @@ each distribution lacks, why, and what you can do.
    ```
 
    ```text
-   node_software/no_security_update_waits failed       2 security updates wait to be installed: curl, libcurl4t64
+   node_software/no_security_update_waits     failed  2 security updates wait to be installed: curl, libcurl4t64
      Config: /etc/mmwatchdog/check_groups/node_software.yml:9:7
      Rule: check every 1h, time limit per run 2m, alert after failing for 0s, recovered after healthy for 0s
      Alert severity: warn
    ...
-   node_software/node_needs_no_reboot ok           this node needs no reboot
+
+   node_software/node_needs_no_reboot         ok      this node needs no reboot
    ...
-   node_software/release_gets_security_fixes ok           this node runs Debian GNU/Linux 13 (trixie): Debian's regular security support ends on 2028-08-09, in 20 months
+
+   node_software/release_gets_security_fixes  ok      this node runs Debian GNU/Linux 13 (trixie): Debian's regular security support ends on 2028-08-09, in 20 months
    ...
    ```
 
@@ -266,8 +268,8 @@ each distribution lacks, why, and what you can do.
    ```
 
    ```text
-   known_exploited_flaws/no_installed_package_has_a_known_exploited_flaw confirming_failure 1 known exploited flaw affects installed packages: CVE-2026-123158 openssh
-     CVE-2026-123158 openssh    confirming_failure CVE-2026-123158 in openssh 1:10.0p1-7+deb13u4: no fix yet (CISA: OpenBSD OpenSSH Unexpected Status Code or Return Value Vulnerability; https://security-tracker.debian.org/tracker/CVE-2026-123158)
+   known_exploited_flaws/no_installed_package_has_a_known_exploited_flaw  confirming_failure  1 known exploited flaw affects installed packages: CVE-2026-123158 openssh
+     CVE-2026-123158 openssh  confirming_failure  CVE-2026-123158 in openssh 1:10.0p1-7+deb13u4: no fix yet (CISA: OpenBSD OpenSSH Unexpected Status Code or Return Value Vulnerability; https://security-tracker.debian.org/tracker/CVE-2026-123158)
      Config: /etc/mmwatchdog/check_groups/node_software.yml:28:7
      Rule: check every 6h, time limit per run 5m, alert after failing for 5h, recovered after healthy for 0s
    ...
@@ -440,10 +442,12 @@ Each alert names the node, the check, and what the check found.
    ```
 
    ```text
-   node_software/no_security_update_waits ok       no security update waits to be installed
-     Observed: 2026-11-15T07:09:23.214627146Z
-   node_software/node_needs_no_reboot ok       this node needs no reboot
+   Check group node_software
+
+   no_security_update_waits  ok  no security update waits to be installed
+   node_needs_no_reboot      ok  this node needs no reboot
    ...
+
    The runs counted as scheduled runs for check group node_software; run mmwatchdog status node_software to see the resulting check status.
    ```
 

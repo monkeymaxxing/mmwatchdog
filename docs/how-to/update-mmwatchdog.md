@@ -268,22 +268,25 @@ project, where MMX keeps secrets such as your Slack address.
    ```
 
    ```text
-   machine/cpu_use_is_recorded  ok           cpu_used_percent is 0.32 over 29.982s
-   machine/memory_is_below_90_percent ok           memory_used_percent is 20.26 (fails above 90)
-   machine/root_filesystem_is_below_85_percent ok           space_used_percent is 9.21 (fails above 85)
-   machine/root_filesystem_is_below_95_percent ok           space_used_percent is 9.21 (fails above 95)
-   myapp/health_page_answers    ok           HTTP 200 and configured content match
-   myapp/service_is_running     ok           systemd unit myapp.service is active
+   6 checks: all ok
+
+   machine/cpu_use_is_recorded                  ok  cpu_used_percent is 0.32 over 29.982s
+   machine/memory_is_below_90_percent           ok  memory_used_percent is 20.26 (fails above 90)
+   machine/root_filesystem_is_below_85_percent  ok  space_used_percent is 9.21 (fails above 85)
+   machine/root_filesystem_is_below_95_percent  ok  space_used_percent is 9.21 (fails above 95)
+   myapp/health_page_answers                    ok  HTTP 200 and configured content match
+   myapp/service_is_running                     ok  systemd unit myapp.service is active
+
    Alert deliveries: 0 waiting, 0 dropped
    ```
 
    ```text
-   2026-11-15T09:25:46Z maintenance_off      every_check_group maintenance turned off by root: mmwatchdog deploy
-   2026-11-15T09:25:45Z maintenance_on       every_check_group maintenance until 2026-11-15 09:40 UTC, turned on by root: mmwatchdog deploy
-   2026-11-15T09:25:02Z maintenance_off      every_check_group maintenance turned off by root: mmwatchdog deploy
-   2026-11-15T09:25:00Z maintenance_on       every_check_group maintenance until 2026-11-15 09:40 UTC, turned on by root: mmwatchdog deploy
-   2026-11-15T09:24:44Z recovered            alert_path_test/shell command exited 0
-   2026-11-15T09:24:34Z failed               alert_path_test/shell command exited 1
+   2026-11-15T09:25:46Z  maintenance_off  every_check_group — maintenance turned off by root: mmwatchdog deploy
+   2026-11-15T09:25:45Z  maintenance_on   every_check_group — maintenance until 2026-11-15 09:40 UTC, turned on by root: mmwatchdog deploy
+   2026-11-15T09:25:02Z  maintenance_off  every_check_group — maintenance turned off by root: mmwatchdog deploy
+   2026-11-15T09:25:00Z  maintenance_on   every_check_group — maintenance until 2026-11-15 09:40 UTC, turned on by root: mmwatchdog deploy
+   2026-11-15T09:24:44Z  recovered        alert_path_test/shell — command exited 0
+   2026-11-15T09:24:34Z  failed           alert_path_test/shell — command exited 1
    ...
    ```
 

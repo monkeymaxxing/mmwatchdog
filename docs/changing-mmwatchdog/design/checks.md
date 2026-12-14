@@ -1465,25 +1465,26 @@ and needs no daemon.
 ```text
 $ mmwatchdog module-usage
 Core modules (built into MMWatchdog)
-  email                /etc/mmwatchdog/alert_destinations.yml:8
-  http                 /etc/mmwatchdog/check_groups/myapp.yml:11
-  systemd_unit_state   /etc/mmwatchdog/check_groups/myapp.yml:6, /etc/mmwatchdog/check_groups/workers.yml:6
+  email                alert_destinations.yml:8
+  http                 check_groups/myapp.yml:11
+  systemd_unit_state   check_groups/myapp.yml:6, check_groups/workers.yml:6
 
 Official extra modules (Starlark, shipped with MMWatchdog 1.0.0)
   slack                /usr/local/lib/mmwatchdog/official_extra_modules/slack/
-                       /etc/mmwatchdog/alert_destinations.yml:3
+                       alert_destinations.yml:3
 
 The project's own modules
   legacy_backup        /usr/local/lib/mmwatchdog/external_modules/legacy_backup/   executable
-                       /etc/mmwatchdog/check_groups/backup.yml:7
+                       check_groups/backup.yml:7
                        MMWatchdog does not see what an executable does on this node.
                        The local node must provide everything the executable needs.
   queued_jobs          /usr/local/lib/mmwatchdog/external_modules/queued_jobs/   Starlark
-                       /etc/mmwatchdog/check_groups/myapp.yml:16
+                       check_groups/myapp.yml:16
 ```
 
 - For each module, the command shows its kind, the place of its files, and
-  every place where the configuration calls it, as file and line.
+  every place where the configuration calls it, as file and line (relative
+  to `--config-dir` for files inside it, wrapped to the terminal width).
 - `mmwatchdog module-usage NAME` shows one module. With `--json`, the command
   gives a program the module's kind, file locations, and configuration
   references as files and lines.

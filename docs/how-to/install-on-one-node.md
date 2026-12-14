@@ -277,10 +277,13 @@ you.
     ```
 
     ```text
-    machine/cpu_use_is_recorded  ok           cpu_used_percent is 2.56 over 0.201s
-    machine/memory_is_below_90_percent ok           memory_used_percent is 17.41 (fails above 90)
-    machine/root_filesystem_is_below_85_percent ok           space_used_percent is 9.12 (fails above 85)
-    machine/root_filesystem_is_below_95_percent ok           space_used_percent is 9.28 (fails above 95)
+    4 checks: all ok
+
+    machine/cpu_use_is_recorded                  ok  cpu_used_percent is 2.56 over 0.201s
+    machine/memory_is_below_90_percent           ok  memory_used_percent is 17.41 (fails above 90)
+    machine/root_filesystem_is_below_85_percent  ok  space_used_percent is 9.12 (fails above 85)
+    machine/root_filesystem_is_below_95_percent  ok  space_used_percent is 9.28 (fails above 95)
+
     Alert deliveries: 0 waiting, 0 dropped
     ```
 

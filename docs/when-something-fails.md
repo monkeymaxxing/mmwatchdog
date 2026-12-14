@@ -87,11 +87,11 @@ This is how a check looks while it fails but has not alerted yet. The
 check runs `false`, which always fails, with `alert_after_failing_for: 1h`:
 
 ```text
-myapp/health_page_answers confirming_failure command exited 1
+myapp/health_page_answers  confirming_failure  command exited 1
   Config: /etc/mmwatchdog/check_groups/myapp.yml:8:7
   Rule: check every 10s, time limit per run 2s, alert after failing for 1h, recovered after healthy for 30s
   Alert severity: sos
-  Observed: 2026-11-15T10:30:25.457391537Z
+  Observed: 2026-11-15T10:30:25Z
   Exit code: 1
 ```
 
@@ -169,11 +169,13 @@ sudo mmwatchdog check-now myapp
 ```
 
 ```text
+Check group myapp
+
 ...
-myapp/queue_tool_runs unknown  command exited 127, which Bash uses when it cannot find a command: /bin/bash: line 1: myapp-cli: command not found
-  Observed: 2026-11-15T10:33:39.3817403Z
+queue_tool_runs  unknown  command exited 127, which Bash uses when it cannot find a command: /bin/bash: line 1: myapp-cli: command not found
+  Observed: 2026-11-15T10:33:39Z
   Exit code: 127
-  stderr: "/bin/bash: line 1: myapp-cli: command not found\n"
+  stderr: /bin/bash: line 1: myapp-cli: command not found
 mmwatchdog: one or more checks need attention
 ```
 
@@ -205,12 +207,16 @@ sudo mmwatchdog check-now myapp
 ```
 
 ```text
-myapp/database_port_opens failed   the connection to 203.0.113.250:5432 did not open within 2s (time_limit_per_run)
-  Observed: 2026-11-15T10:33:35.378938293Z
-myapp/health_page_answers failed   Get "http://127.0.0.1:18099/health": no answer within 2s (time_limit_per_run)
-  Observed: 2026-11-15T10:33:37.37936286Z
-myapp/queue_script_succeeds unknown  the run took longer than 2s (time_limit_per_run), so MMWatchdog ended it
-  Observed: 2026-11-15T10:33:39.380445572Z
+Check group myapp
+
+database_port_opens    failed   the connection to 203.0.113.250:5432 did not open within 2s (time_limit_per_run)
+  Observed: 2026-11-15T10:33:35Z
+
+health_page_answers    failed   Get "http://127.0.0.1:18099/health": no answer within 2s (time_limit_per_run)
+  Observed: 2026-11-15T10:33:37Z
+
+queue_script_succeeds  unknown  the run took longer than 2s (time_limit_per_run), so MMWatchdog ended it
+  Observed: 2026-11-15T10:33:39Z
 ...
 ```
 
@@ -335,7 +341,7 @@ stopped reporting to the MMWatchdog fleet hub`. `sudo mmwatchdog fleet`
 on the hub lists the node as `silent`, with the time of its last report:
 
 ```text
-web02                    silent     exit 1  last report 2026-11-15T08:36:47Z (2m25s ago)
+web02  silent  failed  last report 2026-11-15T08:36:47Z (2m25s ago)
 ```
 
 The node, its MMWatchdog, or the network between the node and the hub
