@@ -229,10 +229,10 @@ deterministic. The user's agent uses the inspection interfaces.
 
 ### Fleet presentation
 
-**Normality compresses. Exceptions expand.**
-
-9,997 healthy machines shouldn't consume 9,997 units of human attention. Three
-broken machines should.
+Group healthy machines into compact counts and expand failing or alerting
+machines with full details. On a 10,000-machine fleet with 3 broken servers,
+operators should see the 3 broken servers immediately instead of scrolling past
+9,997 healthy ones.
 
 ## Monkeymaxxing requirements
 
@@ -273,8 +273,7 @@ diagnose the check and confirm that the alert clears after recovery.
 Local monitoring on every node, with a central view and network checks on
 `util`, should remain useful from small fleets through the
 10,000-node lab. Increasing scale should primarily change resource requirements
-and presentation, without requiring a fundamentally more complicated
-architecture.
+and presentation rather than requiring a different architecture.
 
 ### Custom check exercise
 
@@ -284,8 +283,8 @@ architecture.
 4. Write and run the missing check's tests.
 5. Use the new check against the real system.
 
-The lesson is: "This isn't magic. Here's how the abstraction works. If it
-doesn't cover your situation, extend it."
+The exercise shows students how the module contract works so they can extend
+MMWatchdog whenever a built-in check does not cover their case.
 
 ## Design map
 

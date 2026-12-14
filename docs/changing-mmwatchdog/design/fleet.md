@@ -11,8 +11,9 @@ its own checks, incidents, and recovery actions. Joining changes where the
 joined node's alerts are delivered. A node that has joined no hub
 and is no hub is a standalone node.
 
-The [product principles](README.md#product-principles) apply, with one rule
-for presentation: **Normality compresses. Exceptions expand.**
+The [product principles](README.md#product-principles) apply, including the
+[fleet presentation rule](README.md#fleet-presentation): group healthy machines
+into compact counts and show full details for failing or alerting machines.
 
 ## Set up a fleet
 

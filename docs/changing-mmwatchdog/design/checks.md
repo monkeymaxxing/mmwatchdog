@@ -1598,7 +1598,7 @@ backup-command &&
   `/run` was changed. The sender refuses `--trusted-certificate-authority-file`
   without `--receiver-url`, because the socket has no certificate.
 - The endpoint is `POST /v1/heartbeats/NAME` with the check group's Bearer token.
-  Each heartbeat has its own token of 16–4096 bytes: the minimum protects
+  Each heartbeat has its own token of 16-4096 bytes: the minimum protects
   against guessed tokens. Tokens are read at startup and
   reload; a request can never create a check group. Tokens stay out of URLs and
   command arguments.

@@ -42,7 +42,7 @@ set cannot. MMX also runs a larger test set only when smaller tests cannot
 establish correctness.
 
 - **While iterating**, run unit tests for the code that the change touched,
-  on the controller machine. For Go packages, run `go test`. Nothing else. Each package of
+  on the controller machine. For Go packages, run only `go test`. Each package of
   `internal/` keeps its Go tests beside its code
   ([code map](code-map.md)): the tests of a
   check module are in `./internal/checksandalerts`, and the tests of the

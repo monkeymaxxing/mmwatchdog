@@ -32,7 +32,7 @@ To check that a site answers with the right status code, use the core module
   </Location>
   ```
 
-- **Nothing else.** The module sends the request itself and needs no
+- **No extra tool on the node.** The module sends the request itself and needs no
   program on the node. The check runs as the
   unprivileged account `mmwatchdog`.
 

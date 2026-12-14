@@ -488,8 +488,8 @@ through Mattermost's REST API
   mention.
 - **The request holds the text alone.** The webhook in Mattermost chooses
   the channel, the name, and the picture, and Mattermost ignores a name or a
-  picture of a request unless an administrator allows them. One input fewer
-  is one mistake fewer.
+  picture of a request unless an administrator allows them. Leaving those
+  fields out avoids settings that Mattermost would ignore.
 - **MMWatchdog writes the first line and the body; the module only places them.** An
   alert reads the same in Mattermost, in an email, and in MMHotline.
   No module writes wording of its own. A team that wants other wording writes a
