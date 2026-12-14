@@ -306,7 +306,7 @@ def suite(mark=print):
         # fleet and the node group that the hub is in exit 1, and the node
         # group of the healthy peer alone exits 0.
         both = mmwatchdog('fleet --node-group frankfurt', 1).stdout
-        assert both.startswith('Node group frankfurt of the fleet at ' + HUB + ': 2 nodes, 1 healthy\n' + hub_name + ' '), both
+        assert both.startswith('Node group frankfurt of the fleet at ' + HUB + ': 2 nodes, 1 healthy\n\n' + hub_name + ' '), both
         assert '\n  Node groups: ' + ', '.join(HUB_NODE_GROUPS) + '\n' in both and 'Hub-outage alerter' not in both, both
         assert 'Hub-outage alerter nodes: ' + name in mmwatchdog('fleet', 1).stdout
         unknown = mmwatchdog('fleet --node-group berlin', 4)

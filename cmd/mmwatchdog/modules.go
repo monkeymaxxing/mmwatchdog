@@ -130,25 +130,28 @@ func listModules(dirs checksandalerts.ModuleDirs, asJSON bool) error {
 			Modules []checksandalerts.ModuleInfo `json:"modules"`
 		}{modules})
 	}
+	st := stdoutStyle()
 	var text strings.Builder
-	table := tabwriter.NewWriter(&text, 0, 0, 3, ' ', 0)
-	line := func(module checksandalerts.ModuleInfo) {
+	writeLine := func(table *tabwriter.Writer, module checksandalerts.ModuleInfo) {
 		if module.Description == nil {
 			fmt.Fprintf(table, "  %s\tMMWatchdog cannot use this module: %s\n", module.Name, module.Problem)
 			return
 		}
 		fmt.Fprintf(table, "  %s\t%s\t%s\n", module.Name, usedAs(module.Description.UsedAs), module.Description.Summary)
 	}
-	_, _ = fmt.Fprintln(table, "Core modules (built into MMWatchdog), by topic") // Display failure changes no monitoring state or recorded operation result.
+	fmt.Fprintln(&text, st.bold("Core modules (built into MMWatchdog), by topic"))
 	for _, topic := range checksandalerts.CoreModuleTopics {
-		fmt.Fprintf(table, "\n%s\n", topic)
+		fmt.Fprintf(&text, "\n%s\n", st.bold(topic))
+		table := tabwriter.NewWriter(&text, 0, 0, 3, ' ', 0)
 		for _, module := range modules {
 			if module.Kind == "core" && module.Topic == topic {
-				line(module)
+				writeLine(table, module)
 			}
 		}
+		table.Flush()
 	}
 	heading := ""
+	var section *tabwriter.Writer
 	for _, module := range modules {
 		if module.Kind == "core" {
 			continue
@@ -158,12 +161,18 @@ func listModules(dirs checksandalerts.ModuleDirs, asJSON bool) error {
 			group = "Official extra modules (Starlark, shipped with MMWatchdog " + module.ShippedWithMMWatchdogVersion + ")"
 		}
 		if group != heading {
-			fmt.Fprintf(table, "\n%s\n", group)
+			if section != nil {
+				section.Flush()
+			}
+			fmt.Fprintf(&text, "\n%s\n", st.bold(group))
+			section = tabwriter.NewWriter(&text, 0, 0, 3, ' ', 0)
 			heading = group
 		}
-		line(module)
+		writeLine(section, module)
 	}
-	table.Flush()
+	if section != nil {
+		section.Flush()
+	}
 	text.WriteString("\nmmwatchdog describe-module NAME prints the whole page of one module: what it checks or where it delivers alerts, its inputs, measurements, and examples, how it works, its errors, and why it works this way. Add --reference-only for only the module's inputs, measurements, and examples.\n")
 	return printText(text.String(), false)
 }
@@ -171,9 +180,10 @@ func listModules(dirs checksandalerts.ModuleDirs, asJSON bool) error {
 // moduleReference is the reference of one module: its kind, what it is
 // used as, its summary, its inputs, its measurements, and its examples.
 func moduleReference(module checksandalerts.ModuleInfo) string {
+	st := stdoutStyle()
 	var text strings.Builder
 	description := module.Description
-	fmt.Fprintf(&text, "%s: %s, used as %s\n%s\n", module.Name, kindOf(module), usedAs(description.UsedAs), description.Summary)
+	fmt.Fprintf(&text, "%s: %s, used as %s\n%s\n", st.bold(module.Name), kindOf(module), usedAs(description.UsedAs), description.Summary)
 	if module.Directory != "" {
 		fmt.Fprintf(&text, "Files: %s/\n", strings.TrimSuffix(module.Directory, "/"))
 	}
@@ -183,8 +193,7 @@ func moduleReference(module checksandalerts.ModuleInfo) string {
 	if description.OneIncidentForEachFinding {
 		fmt.Fprintln(&text, "One run of the check can report several findings, and each finding is its own incident.")
 	}
-	table := tabwriter.NewWriter(&text, 0, 0, 3, ' ', 0)
-	inputLine := func(name string, input checksandalerts.ModuleInput) {
+	inputLine := func(table *tabwriter.Writer, name string, input checksandalerts.ModuleInput) {
 		kind := input.Type
 		if len(input.AllowedValues) > 0 {
 			values := []string{}
@@ -200,22 +209,27 @@ func moduleReference(module checksandalerts.ModuleInfo) string {
 		fmt.Fprintf(table, "  %s\t%s\t%s\t%s\n", name, kind, required, input.Description)
 	}
 	if description.Value != nil {
-		_, _ = fmt.Fprintln(table, "\nValue") // Display failure changes no monitoring state or recorded operation result.
-		inputLine("(the value of "+module.Name+")", *description.Value)
+		fmt.Fprintf(&text, "\n%s\n", st.bold("Value"))
+		table := tabwriter.NewWriter(&text, 0, 0, 3, ' ', 0)
+		inputLine(table, "(the value of "+module.Name+")", *description.Value)
+		table.Flush()
 	}
 	if len(description.Inputs) > 0 {
-		_, _ = fmt.Fprintln(table, "\nInputs") // Display failure changes no monitoring state or recorded operation result.
+		fmt.Fprintf(&text, "\n%s\n", st.bold("Inputs"))
+		table := tabwriter.NewWriter(&text, 0, 0, 3, ' ', 0)
 		for _, input := range description.Inputs {
-			inputLine(input.Name, input)
+			inputLine(table, input.Name, input)
 		}
+		table.Flush()
 	}
 	if len(description.Measurements) > 0 {
-		_, _ = fmt.Fprintln(table, "\nMeasurements") // Display failure changes no monitoring state or recorded operation result.
+		fmt.Fprintf(&text, "\n%s\n", st.bold("Measurements"))
+		table := tabwriter.NewWriter(&text, 0, 0, 3, ' ', 0)
 		for _, measurement := range description.Measurements {
 			fmt.Fprintf(table, "  %s\t%s\t%s\n", measurement.Name, measurement.Unit, measurement.Description)
 		}
+		table.Flush()
 	}
-	table.Flush()
 	for _, example := range description.Examples {
 		fmt.Fprintf(&text, "\nExample: %s\n  %s\n", example.Description, strings.ReplaceAll(strings.TrimSuffix(example.Configuration, "\n"), "\n", "\n  "))
 	}
@@ -296,16 +310,20 @@ func moduleUsage(configDir string, stated checksandalerts.ModuleDirs, name strin
 	}
 	out := bufio.NewWriter(os.Stdout)
 	defer out.Flush()
-	called := func(use config.ModuleUse) string {
-		places := []string{}
-		for _, at := range use.CalledAt {
-			places = append(places, fmt.Sprintf("%s:%d", at.File, at.Line))
-		}
-		return strings.Join(places, ", ")
-	}
+	st := stdoutStyle()
+	termWidth, _ := terminalSize(os.Stdout)
+	absConfigDir, _ := filepath.Abs(configDir)
 	width := 0
 	for _, use := range uses {
 		width = max(width, len(use.Name))
+	}
+	indent := strings.Repeat(" ", width+5)
+	called := func(use config.ModuleUse) string {
+		places := make([]string, 0, len(use.CalledAt))
+		for _, at := range use.CalledAt {
+			places = append(places, formatCallPlace(absConfigDir, at.File, at.Line))
+		}
+		return wrapPlaces(places, len(indent), indent, termWidth)
 	}
 	heading := ""
 	for _, use := range uses {
@@ -317,10 +335,9 @@ func moduleUsage(configDir string, stated checksandalerts.ModuleDirs, name strin
 			if heading != "" {
 				_, _ = fmt.Fprintln(out) // Display failure changes no monitoring state or recorded operation result.
 			}
-			_, _ = fmt.Fprintln(out, group) // Display failure changes no monitoring state or recorded operation result.
+			_, _ = fmt.Fprintln(out, st.bold(group)) // Display failure changes no monitoring state or recorded operation result.
 			heading = group
 		}
-		indent := strings.Repeat(" ", width+5)
 		switch use.Kind {
 		case "core":
 			fmt.Fprintf(out, "  %-*s   %s\n", width, use.Name, called(use))
@@ -339,4 +356,44 @@ func moduleUsage(configDir string, stated checksandalerts.ModuleDirs, name strin
 		_, _ = fmt.Fprintln(out, "\nThis node has joined a hub, and its alert destinations come from the hub. Run mmwatchdog module-usage on the hub to see the modules of the destinations.") // Display failure changes no monitoring state or recorded operation result.
 	}
 	return nil
+}
+
+// formatCallPlace writes a call site relative to configDir when it lives
+// inside configDir, falling back to the full path otherwise.
+func formatCallPlace(absConfigDir, file string, line int) string {
+	display := file
+	if absConfigDir != "" {
+		if rel, err := filepath.Rel(absConfigDir, file); err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+			display = rel
+		}
+	}
+	return fmt.Sprintf("%s:%d", display, line)
+}
+
+// wrapPlaces joins comma-separated call sites and wraps onto indented lines
+// when adding another site would exceed termWidth.
+func wrapPlaces(places []string, firstPrefixWidth int, indent string, termWidth int) string {
+	if len(places) == 0 {
+		return ""
+	}
+	var b strings.Builder
+	lineLen := firstPrefixWidth
+	for i, place := range places {
+		if i == 0 {
+			b.WriteString(place)
+			lineLen += len(place)
+			continue
+		}
+		if termWidth > 0 && lineLen+2+len(place) > termWidth {
+			b.WriteString(",\n")
+			b.WriteString(indent)
+			b.WriteString(place)
+			lineLen = len(indent) + len(place)
+		} else {
+			b.WriteString(", ")
+			b.WriteString(place)
+			lineLen += 2 + len(place)
+		}
+	}
+	return b.String()
 }

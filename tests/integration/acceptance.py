@@ -373,7 +373,7 @@ WantedBy=multi-user.target
         assert re.search(r"^  queued_jobs +/usr/local/lib/mmwatchdog/external_modules/queued_jobs/   Starlark$", usage, re.M), usage
         assert re.search(r"^  queued_jobs_in_go +/usr/local/lib/mmwatchdog/external_modules/queued_jobs_in_go/   executable$", usage, re.M), usage
         assert usage.count("MMWatchdog does not see what an executable does on this node.\n") == 1 and usage.count("The local node must provide everything the executable needs.\n") == 1, usage
-        assert cli("module-usage tcp", 0).stdout.startswith("Core modules (built into MMWatchdog)\n  tcp   /etc/mmwatchdog/check_groups/node.yml:"), cli("module-usage tcp", 0).stdout
+        assert cli("module-usage tcp", 0).stdout.startswith("Core modules (built into MMWatchdog)\n  tcp   check_groups/node.yml:"), cli("module-usage tcp", 0).stdout
         assert "no check or alert destination in configuration directory /etc/mmwatchdog uses module slack" in cli("module-usage slack", 4).stderr
         assert (state("queue_starlark/queued_jobs")["module"], state("queue_starlark/queued_jobs")["module_kind"]) == ("queued_jobs", "project_starlark")
         assert state("tcp/tcp")["module_kind"] == "core"

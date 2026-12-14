@@ -45,7 +45,7 @@ func TestTheFleetViewShowsSetAsideFindingsInOneLine(t *testing.T) {
 		SetAsideFindings: []fleet.SetAsideFindingOfNode{{Check: "packages/flaws", Finding: setAsideFlaw, ExactFinding: setAsideVersionA, Reason: "Needs musl without PAM"}}}
 	b, _ = json.Marshal(node)
 	output, err := capture(t, func() error { return printNode(b, false, now) })
-	if err != nil || !strings.Contains(output, "  "+setAsideFlaw+"    failed       set aside (Needs musl without PAM) until the exact finding changes\n") {
+	if err != nil || !strings.Contains(output, "  "+setAsideFlaw+"  failed  set aside (Needs musl without PAM) until the exact finding changes\n") {
 		t.Fatalf("%q %v", output, err)
 	}
 }
@@ -59,12 +59,12 @@ func TestFleetFindingsShowsEachExactFindingAndItsNodes(t *testing.T) {
 	}}}}
 	b, _ := json.Marshal(found)
 	output, err := capture(t, func() error { return printFindings(b, false) })
-	want := "packages/flaws: 1 finding on 3 nodes\n" + setAsideFlaw + "\n" +
+	want := "packages/flaws: 1 finding on 3 nodes\n\n" + setAsideFlaw + "\n" +
 		"  " + setAsideVersionA + ": 2 nodes\n" +
-		"    app-1                    failed       warn  failing since 2026-11-22T22:51:12Z set aside (Needs musl without PAM)\n" +
-		"    db-1                     failed       sos   failing since 2026-11-22T22:51:12Z (node silent)\n" +
+		"    app-1   failed  warn  failing since 2026-11-22T22:51:12Z  set aside (Needs musl without PAM)\n" +
+		"    db-1    failed  sos   failing since 2026-11-22T22:51:12Z  (node silent)\n" +
 		"  " + setAsideVersionB + ": 1 node\n" +
-		"    util-1                   failed       warn  failing since 2026-11-22T22:51:12Z\n"
+		"    util-1  failed  warn  failing since 2026-11-22T22:51:12Z\n"
 	if err != nil || output != want {
 		t.Fatalf("got\n%s\nwant\n%s", output, want)
 	}
@@ -88,8 +88,8 @@ func TestFleetSetAsideFindingsShowsEachEntry(t *testing.T) {
 	output, err := capture(t, func() error { return printSetAsideFindings(b, false) })
 	for _, want := range []string{
 		"packages/flaws: " + setAsideFlaw + "\n  Exact finding: " + setAsideVersionA + "\n  Reason: Needs musl without PAM\n  Investigation note: triage_agent_notes/openssh.md\n  Set aside by triage agent (MMHotline run b82fdd8b) on 2026-11-23\n",
-		"  Covers 25 nodes now: app-a, app-b, ", ", app-t, and 5 more\n  Matches a node now\n  Nodes that cannot check now: 1\n\n",
-		"  Covers 0 nodes now\n  Matches no node now\n  Nodes that cannot check now: 0\n",
+		"  Status: active — covers 25 nodes (app-a, app-b, ", ", app-t, and 5 more); 1 node cannot check\n\n",
+		"  Status: stale — matches no node now\n",
 	} {
 		if err != nil || !strings.Contains(output, want) {
 			t.Fatalf("missing %q in\n%s (%v)", want, output, err)

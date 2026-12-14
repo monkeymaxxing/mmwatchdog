@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"log"
 	"net"
 	"net/http"
 	neturl "net/url"
@@ -68,33 +69,43 @@ type exitStatus int
 
 func (e exitStatus) Error() string { return "one or more checks need attention" }
 func usage() {
-	fmt.Println(`MMWatchdog — local node monitoring
+	st := stdoutStyle()
+	fmt.Printf(`%s — local node monitoring
 
-  mmwatchdog version [--json]
-  mmwatchdog validate [--config-dir DIR] [--official-extra-module-dir DIR] [--external-module-dir DIR] [--config-only] [--json]
-  mmwatchdog daemon [--config-dir DIR]
+%s
   mmwatchdog status [CHECK_GROUP] [--json]
-  mmwatchdog config
-  mmwatchdog events [CHECK_GROUP[/CHECK]] [--last DURATION | --since TIME [--until TIME]] [--json]
-  mmwatchdog readings CHECK_GROUP [CHECK] [--last DURATION | --since TIME [--until TIME]] [--config-dir DIR] [--json | --chart]
   mmwatchdog check-now CHECK_GROUP [--count-as-scheduled-run] [--json]
   mmwatchdog check-now CHECK_GROUP --without-daemon [--config-dir DIR] [--json]
+  mmwatchdog events [CHECK_GROUP[/CHECK]] [--last DURATION | --since TIME [--until TIME]] [--json]
+  mmwatchdog readings CHECK_GROUP [CHECK] [--last DURATION | --since TIME [--until TIME]] [--config-dir DIR] [--all] [--json | --chart]
+
+%s
+  mmwatchdog validate [--config-dir DIR] [--official-extra-module-dir DIR] [--external-module-dir DIR] [--config-only] [--json]
   mmwatchdog reload [--json]
+  mmwatchdog config
+  mmwatchdog daemon [--config-dir DIR]
+  mmwatchdog version [--json]
+
+%s
   mmwatchdog maintenance on CHECK_GROUP [CHECK_GROUP ...]|--every-check-group --for DURATION [--reason TEXT] [--without-maintenance-on-and-off-alerts] [--without-reboot-alert]
   mmwatchdog maintenance off CHECK_GROUP [CHECK_GROUP ...]|--every-check-group
   mmwatchdog reset-recovery-attempts CHECK_GROUP
   mmwatchdog send-notice --alert-severity info|warn|sos --title TEXT [--body TEXT] [--destination NAME]
   mmwatchdog heartbeat CHECK_GROUP --bearer-token-file FILE [--receiver-url HTTPS_URL [--trusted-certificate-authority-file FILE]]
     exit 0 heartbeat accepted, 1 heartbeat refused (wrong token, or no heartbeat check group of that name), 4 could not reach MMWatchdog or the receiver
+
+%s
   mmwatchdog fleet [NODE [--last DURATION | --since TIME [--until TIME]]] [--json]
   mmwatchdog fleet --node-group NODE_GROUP [--json]
-  mmwatchdog fleet readings NODE CHECK_GROUP [CHECK] [--last DURATION | --since TIME [--until TIME]] [--config-dir DIR] [--json | --chart]
-  mmwatchdog fleet readings --node-group NODE_GROUP CHECK_GROUP CHECK [--last DURATION | --since TIME [--until TIME]] [--config-dir DIR] [--json | --chart]
+  mmwatchdog fleet readings NODE CHECK_GROUP [CHECK] [--last DURATION | --since TIME [--until TIME]] [--config-dir DIR] [--all] [--json | --chart]
+  mmwatchdog fleet readings --node-group NODE_GROUP CHECK_GROUP CHECK [--last DURATION | --since TIME [--until TIME]] [--config-dir DIR] [--all] [--json | --chart]
   mmwatchdog fleet findings CHECK_GROUP/CHECK [--finding ID] [--json]
   mmwatchdog fleet set-aside-findings [--json]
   mmwatchdog fleet join-code [--json]
   mmwatchdog fleet rotate-join-code [--json]
   mmwatchdog fleet forget NODE [--json]
+
+%s
   mmwatchdog describe-module [NAME] [--reference-only] [--config-dir DIR] [--official-extra-module-dir DIR] [--external-module-dir DIR] [--json]
   mmwatchdog module-usage [NAME] [--config-dir DIR] [--official-extra-module-dir DIR] [--external-module-dir DIR] [--json]
   mmwatchdog run-starlark-module MODULE_DIR
@@ -106,7 +117,15 @@ func usage() {
 Commands that talk to the running mmwatchdog service accept --socket PATH.
 Configuration defaults to /etc/mmwatchdog.
 Exit: 0 success, 1 failure, 3 health unknown, 4 command error, 130 interrupted.
-Failure takes precedence over health unknown.`)
+Failure takes precedence over health unknown.
+`,
+		st.bold("MMWatchdog"),
+		st.bold("Checking and inspecting this node"),
+		st.bold("Configuration and service control"),
+		st.bold("Maintenance, recovery, alerts, and heartbeats"),
+		st.bold("Fleet hub"),
+		st.bold("Modules"),
+	)
 }
 
 type commandOutcome struct {
@@ -369,6 +388,7 @@ func run(args []string) (result error) {
 				config.ValidationWarnings
 			}{true, c, warnings})
 		}
+		st := stdoutStyle()
 		if c.JoinFleetHub != nil {
 			fmt.Printf("Valid configuration: %s; alert destinations come from the hub\n", countOf(len(c.CheckGroups), "check group"))
 		} else {
@@ -377,11 +397,16 @@ func run(args []string) (result error) {
 				fmt.Println("This node sends alerts to nobody.")
 			}
 		}
-		fmt.Print(validationWarningsText(node, warnings))
+		fmt.Print(validationWarningsText(node, warnings, st))
 		return nil
 	case "daemon":
 		if os.Geteuid() != 0 {
 			return fmt.Errorf("daemon requires root; run with sudo")
+		}
+		// systemd attaches JOURNAL_STREAM and records timestamps itself, so
+		// omit Go's duplicate date/time prefix when running under journald.
+		if os.Getenv("JOURNAL_STREAM") != "" {
+			log.SetFlags(0)
 		}
 		// MMWatchdog watches only servers that systemd runs. sd_booted's rule:
 		// systemd made /run/systemd/system on every machine that it started.
@@ -486,7 +511,7 @@ func run(args []string) (result error) {
 			return e
 		}
 		if name != "" {
-			return printNode(b, asJSON, time.Now())
+			return printNodeStyled(b, asJSON, eventQuery != "", time.Now(), stdoutStyle())
 		}
 		return printFleet(b, asJSON, time.Now())
 	case "check-now":
@@ -521,20 +546,7 @@ func run(args []string) (result error) {
 				return e
 			}
 		} else {
-			names := checksandalerts.Names(observations)
-			fullNames := make([]string, len(names))
-			for i, n := range names {
-				fullNames[i] = name + "/" + n
-			}
-			width := nameColumnWidth(fullNames, 24)
-			for _, n := range names {
-				o := observations[n]
-				fmt.Printf("%-*s %-8s %s\n", width, name+"/"+n, o.Status, o.Message)
-				printObservation(o)
-			}
-			if countAsScheduledRun {
-				fmt.Printf("The runs counted as scheduled runs for check group %s; run mmwatchdog status %s to see the resulting check status.\n", name, name)
-			}
+			printCheckNow(name, observations, countAsScheduledRun, stdoutStyle())
 		}
 		code := 0
 		for _, o := range observations {
@@ -626,7 +638,7 @@ func run(args []string) (result error) {
 					return e
 				}
 			} else {
-				fmt.Print(reloadResultText(node, result))
+				fmt.Print(reloadResultText(node, result, stdoutStyle()))
 			}
 			for _, verification := range result.DestinationVerifications {
 				if verification.CanVerifyWithoutMessage && !verification.AcceptsAddressAndCredential {
@@ -696,23 +708,9 @@ func run(args []string) (result error) {
 			}
 			if len(events) == 0 {
 				fmt.Println(noEventsText(name, eventsOfCheck))
+				return nil
 			}
-			for _, ev := range events {
-				fmt.Printf("%s %-20s %s %s\n", ev.At.Format(time.RFC3339), ev.Type, subjectOfEvent(ev), ev.Message)
-				if name != "" {
-					if ev.Incident != "" {
-						fmt.Println("  Incident:", ev.Incident)
-					}
-					if ev.Type == "recovery_command_result" && ev.Evidence != nil {
-						printObservation(ev.Evidence.Observation)
-						if ev.Evidence.Truncated {
-							fmt.Println("  Output truncated to the retained size limit")
-						}
-					} else {
-						printEvidence(ev.Evidence)
-					}
-				}
-			}
+			printEvents(events, name != "", stdoutStyle())
 			return nil
 		}
 		fmt.Println(strings.TrimSpace(string(b)))
@@ -730,72 +728,171 @@ func run(args []string) (result error) {
 // check, the checks that name a check with a lower alert_severity in
 // their no_alerts_or_recovery_actions_while_these_checks_fail, and the
 // files of a credential that other accounts of this machine can use.
-func validationWarningsText(node string, warnings config.ValidationWarnings) string {
-	text := ""
+func validationWarningsText(node string, warnings config.ValidationWarnings, st termStyle) string {
+	blocks := []string{}
+	warn := func(body string) {
+		blocks = append(blocks, st.yellow("Warning:")+" "+body)
+	}
 	for _, warning := range warnings.MMHotlineLoopbackWarnings {
-		text += warning + "\n"
+		warn(warning)
 	}
 	for _, warning := range warnings.DestinationRunSettingsThatJoinedNodesIgnore {
-		text += warning + "\n"
+		warn(warning)
 	}
 	for _, warning := range warnings.MMHotlineWithoutAnotherDestination {
-		text += warning + "\n"
+		warn(warning)
 	}
 	for _, warning := range warnings.MMHotlineIncidentsOpenUnderARemovedAlertSource {
-		text += warning + "\n"
+		warn(warning)
 	}
 	for _, check := range warnings.ChecksWithoutAlertDestination {
-		text += fmt.Sprintf("%s/%s: no destination receives alerts with alert_severity %s; add the severity to a destination's alert_severities, or change the check's send_alerts_only_to_destinations.\n", check.CheckGroup, check.Check, check.AlertSeverity)
+		warn(fmt.Sprintf("%s/%s: no destination receives alerts with alert_severity %s; add the severity to a destination's alert_severities, or change the check's send_alerts_only_to_destinations.", check.CheckGroup, check.Check, check.AlertSeverity))
 	}
 	for _, check := range warnings.ChecksWithUnknownAlertDestinations {
-		text += fmt.Sprintf("%s/%s: the saved fleet settings have no destination named %s; change send_alerts_only_to_destinations or add the destination on the hub. Destinations listed in send_alerts_only_to_destinations that the hub knows still receive alerts. If the hub knows none of the listed destinations, the check's alerts go to every destination whose alert_severities include the alert's severity.\n", check.CheckGroup, check.Check, strings.Join(check.UnknownDestinationNames, ", "))
+		warn(fmt.Sprintf("%s/%s: the saved fleet settings have no destination named %s; change send_alerts_only_to_destinations or add the destination on the hub. Destinations listed in send_alerts_only_to_destinations that the hub knows still receive alerts. If the hub knows none of the listed destinations, the check's alerts go to every destination whose alert_severities include the alert's severity.", check.CheckGroup, check.Check, strings.Join(check.UnknownDestinationNames, ", ")))
 	}
 	if shortened := warnings.AlertTitlesThatWillBeShortened; len(shortened) > 0 {
-		text += fmt.Sprintf("An alert title has at most 120 characters. For node %s, MMWatchdog will shorten the alert titles listed below; shorten the check group name or check name to keep the full title:\n", node)
+		var b strings.Builder
+		fmt.Fprintf(&b, "An alert title has at most 120 characters. For node %s, MMWatchdog will shorten the alert titles listed below; shorten the check group name or check name to keep the full title:", node)
 		for _, title := range shortened {
-			text += fmt.Sprintf("  %s/%s: the check's longest alert title has %d characters and will be sent as: %s\n", title.CheckGroup, title.Check, title.Characters, title.Title)
+			fmt.Fprintf(&b, "\n  %s/%s: the check's longest alert title has %d characters and will be sent as: %s", title.CheckGroup, title.Check, title.Characters, title.Title)
 		}
+		warn(b.String())
 	}
 	if missing := warnings.SystemdUnitsMissingFromSystemdUnitsToIgnore; len(missing) > 0 {
-		text += "An every_systemd_unit check alerts for every failed systemd unit outside the check's systemd_units_to_ignore list. The units listed below also have a systemd_unit_state check, so a unit failure would send two alerts. Add each listed unit to systemd_units_to_ignore:\n"
+		var b strings.Builder
+		b.WriteString("An every_systemd_unit check alerts for every failed systemd unit outside the check's systemd_units_to_ignore list. The units listed below also have a systemd_unit_state check, so a unit failure would send two alerts. Add each listed unit to systemd_units_to_ignore:")
 		for _, unit := range missing {
-			text += fmt.Sprintf("  %s/%s: %s is missing from systemd_units_to_ignore; %s also checks the systemd unit\n", unit.CheckGroup, unit.Check, unit.SystemdUnit, unit.SystemdUnitStateCheck)
+			fmt.Fprintf(&b, "\n  %s/%s: %s is missing from systemd_units_to_ignore; %s also checks the systemd unit", unit.CheckGroup, unit.Check, unit.SystemdUnit, unit.SystemdUnitStateCheck)
 		}
+		warn(b.String())
 	}
 	if missing := warnings.FilesystemsMissingFromFilesystemsToIgnore; len(missing) > 0 {
-		text += "An every_disk_and_network_filesystem check alerts for every filesystem beyond the check's limits and outside the check's filesystems_to_ignore list. The filesystems listed below also have a node_filesystem check with a limit, so a full filesystem would send two alerts. Add each listed filesystem to filesystems_to_ignore:\n"
+		var b strings.Builder
+		b.WriteString("An every_disk_and_network_filesystem check alerts for every filesystem beyond the check's limits and outside the check's filesystems_to_ignore list. The filesystems listed below also have a node_filesystem check with a limit, so a full filesystem would send two alerts. Add each listed filesystem to filesystems_to_ignore:")
 		for _, filesystem := range missing {
-			text += fmt.Sprintf("  %s/%s: %s is missing from filesystems_to_ignore; %s also checks the filesystem\n", filesystem.CheckGroup, filesystem.Check, filesystem.Filesystem, filesystem.NodeFilesystemCheck)
+			fmt.Fprintf(&b, "\n  %s/%s: %s is missing from filesystems_to_ignore; %s also checks the filesystem", filesystem.CheckGroup, filesystem.Check, filesystem.Filesystem, filesystem.NodeFilesystemCheck)
 		}
+		warn(b.String())
 	}
 	if lower := warnings.ChecksThatNameACheckWithALowerAlertSeverity; len(lower) > 0 {
-		text += "While a check named in another check's no_alerts_or_recovery_actions_while_these_checks_fail fails, MMWatchdog sends one alert, for the named check and with the named check's alert_severity. Each check listed below names a check that has a lower alert_severity than the listed check. So while the named check fails, a destination that takes only the listed check's higher alert_severity gets no alert. Give the named check the alert_severity that the named check's failure deserves:\n"
+		var b strings.Builder
+		b.WriteString("While a check named in another check's no_alerts_or_recovery_actions_while_these_checks_fail fails, MMWatchdog sends one alert, for the named check and with the named check's alert_severity. Each check listed below names a check that has a lower alert_severity than the listed check. So while the named check fails, a destination that takes only the listed check's higher alert_severity gets no alert. Give the named check the alert_severity that the named check's failure deserves:")
 		for _, check := range lower {
-			text += fmt.Sprintf("  %s/%s has alert_severity %s and names %s, which has alert_severity %s\n", check.CheckGroup, check.Check, check.AlertSeverity, check.NamedCheck, check.NamedCheckAlertSeverity)
+			fmt.Fprintf(&b, "\n  %s/%s has alert_severity %s and names %s, which has alert_severity %s", check.CheckGroup, check.Check, check.AlertSeverity, check.NamedCheck, check.NamedCheckAlertSeverity)
 		}
+		warn(b.String())
 	}
-
-	return text
+	if len(blocks) == 0 {
+		return ""
+	}
+	return "\n" + strings.Join(blocks, "\n\n") + "\n"
 }
 
 // reloadResultText prints the verification and the optional message test
 // command for each new or changed destination. No test message is sent.
-func reloadResultText(node string, result daemon.ReloadResult) string {
-	text := "The configuration is active.\n" + validationWarningsText(node, result.ValidationWarnings)
-	for _, verification := range result.DestinationVerifications {
-		outcome := verification.VerificationMessage
-		if !verification.CanVerifyWithoutMessage {
-			outcome = "not tested: " + outcome
-		} else if !verification.AcceptsAddressAndCredential {
-			outcome = "failed: " + outcome
+func reloadResultText(node string, result daemon.ReloadResult, st termStyle) string {
+	var b strings.Builder
+	b.WriteString("The configuration is active.\n")
+	if warnings := validationWarningsText(node, result.ValidationWarnings, st); warnings != "" {
+		b.WriteString(warnings)
+	}
+	if len(result.DestinationVerifications) > 0 {
+		b.WriteByte('\n')
+		for _, verification := range result.DestinationVerifications {
+			outcome := verification.VerificationMessage
+			if !verification.CanVerifyWithoutMessage {
+				outcome = st.yellow("not tested:") + " " + outcome
+			} else if !verification.AcceptsAddressAndCredential {
+				outcome = st.red("failed:") + " " + outcome
+			}
+			fmt.Fprintf(&b, "Destination %s: %s\n", verification.Destination, outcome)
 		}
-		text += fmt.Sprintf("Destination %s: %s\n", verification.Destination, outcome)
 	}
 	for _, name := range result.NewOrChangedDestinations {
-		text += fmt.Sprintf("Destination %s is new or changed. To send a test notice, run:\n", name)
-		text += fmt.Sprintf("sudo mmwatchdog send-notice --alert-severity info --title %q --destination %s\n", "Test of the destination "+name+". Nothing is wrong.", name)
+		fmt.Fprintf(&b, "\nDestination %s is new or changed. To send a test notice, run:\n", name)
+		fmt.Fprintf(&b, "sudo mmwatchdog send-notice --alert-severity info --title %q --destination %s\n", "Test of the destination "+name+". Nothing is wrong.", name)
 	}
-	return text
+	return b.String()
+}
+
+func printEvents(events []checksandalerts.Event, showDetails bool, st termStyle) {
+	types := make([]string, len(events))
+	for i, ev := range events {
+		types[i] = cleanText(ev.Type)
+	}
+	typeWidth := cappedColumnWidth(types, 0)
+	prevExpanded := false
+	for i, ev := range events {
+		hasDetails := false
+		if showDetails {
+			hasDetails = ev.Incident != "" || ev.Evidence != nil
+		}
+		if i > 0 && (prevExpanded || hasDetails) {
+			fmt.Println()
+		}
+		ts := ev.At.UTC().Round(time.Second).Format(time.RFC3339)
+		subject := cleanText(subjectOfEvent(ev))
+		message := cleanText(ev.Message)
+		tail := message
+		if subject != "" && message != "" {
+			tail = subject + " — " + message
+		} else if subject != "" {
+			tail = subject
+		}
+		line := ts + "  " + st.paddedEventType(types[i], typeWidth)
+		if tail != "" {
+			line += "  " + tail
+		}
+		fmt.Println(strings.TrimRight(line, " "))
+		if showDetails {
+			duplicateIncident := ev.Evidence != nil && ev.Type != "recovery_command_result" && ev.Evidence.Incident != "" && ev.Evidence.Incident == ev.Incident
+			if ev.Incident != "" && !duplicateIncident {
+				fmt.Println("  Incident:", cleanText(ev.Incident))
+			}
+			if ev.Type == "recovery_command_result" && ev.Evidence != nil {
+				printObservation(ev.Evidence.Observation, false)
+				if ev.Evidence.Truncated {
+					fmt.Println("  Output truncated to the retained size limit")
+				}
+			} else {
+				printEvidence(ev.Evidence)
+			}
+		}
+		prevExpanded = hasDetails
+	}
+}
+
+func printCheckNow(group string, observations map[string]checksandalerts.Observation, countAsScheduledRun bool, st termStyle) {
+	fmt.Println(st.bold("Check group " + cleanText(group)))
+	names := checksandalerts.Names(observations)
+	states := make([]string, len(names))
+	for i, n := range names {
+		states[i] = cleanText(observations[n].Status)
+	}
+	nameWidth := cappedColumnWidth(names, maxNameColumnWidth)
+	stateWidth := cappedColumnWidth(states, 0)
+	if len(names) > 0 {
+		fmt.Println()
+	}
+	prevExpanded := false
+	for i, n := range names {
+		o := observations[n]
+		expanded := observationHasLines(o, true)
+		if i > 0 && (prevExpanded || expanded) {
+			fmt.Println()
+		}
+		line := padColumn(cleanText(n), nameWidth) + "  " + st.paddedState(cleanText(o.Status), stateWidth)
+		if msg := cleanText(o.Message); msg != "" {
+			line += "  " + msg
+		}
+		fmt.Println(strings.TrimRight(line, " "))
+		printObservation(o, true)
+		prevExpanded = expanded
+	}
+	if countAsScheduledRun {
+		fmt.Printf("\nThe runs counted as scheduled runs for check group %s; run mmwatchdog status %s to see the resulting check status.\n", group, group)
+	}
 }
 
 // subjectOfEvent names what an event is about in an event line: the check
@@ -1060,6 +1157,10 @@ func request(ctx context.Context, socket, method, path string, body []byte) ([]b
 // raise_to_sos_after_this_node_is_silent_for, and its
 // raise_to_sos_when_every_node_of_these_node_groups_is_silent.
 func statusSummaryLine(keys []string, checks map[string]incidents.CheckStatus) string {
+	return statusSummaryLineStyled(keys, checks, termStyle{})
+}
+
+func statusSummaryLineStyled(keys []string, checks map[string]incidents.CheckStatus, st termStyle) string {
 	okCount := 0
 	var failed, unknown, other []string
 	for _, k := range keys {
@@ -1080,9 +1181,9 @@ func statusSummaryLine(keys []string, checks map[string]incidents.CheckStatus) s
 	}
 	if len(failed) == 0 && len(unknown) == 0 && len(other) == 0 {
 		if len(keys) == 1 {
-			return "1 check: ok"
+			return "1 check: " + st.green("ok")
 		}
-		return fmt.Sprintf("%d checks: all ok", len(keys))
+		return fmt.Sprintf("%d checks: %s", len(keys), st.green("all ok"))
 	}
 	formatNames := func(names []string) string {
 		const maxShown = 5
@@ -1093,16 +1194,16 @@ func statusSummaryLine(keys []string, checks map[string]incidents.CheckStatus) s
 	}
 	parts := []string{}
 	if okCount > 0 {
-		parts = append(parts, fmt.Sprintf("%d ok", okCount))
+		parts = append(parts, st.green(fmt.Sprintf("%d ok", okCount)))
 	}
 	if len(failed) > 0 {
-		parts = append(parts, fmt.Sprintf("%d failed (%s)", len(failed), formatNames(failed)))
+		parts = append(parts, st.red(fmt.Sprintf("%d failed", len(failed)))+fmt.Sprintf(" (%s)", formatNames(failed)))
 	}
 	if len(unknown) > 0 {
-		parts = append(parts, fmt.Sprintf("%d unknown (%s)", len(unknown), formatNames(unknown)))
+		parts = append(parts, st.yellow(fmt.Sprintf("%d unknown", len(unknown)))+fmt.Sprintf(" (%s)", formatNames(unknown)))
 	}
 	if len(other) > 0 {
-		parts = append(parts, fmt.Sprintf("%d other (%s)", len(other), formatNames(other)))
+		parts = append(parts, st.yellow(fmt.Sprintf("%d other", len(other)))+fmt.Sprintf(" (%s)", formatNames(other)))
 	}
 	return fmt.Sprintf("%d %s: %s", len(keys), label, strings.Join(parts, ", "))
 }
@@ -1151,6 +1252,10 @@ func friendlySocketError(socket string, err error) error {
 }
 
 func printStatus(b []byte, name string, asJSON bool) error {
+	return printStatusStyled(b, name, asJSON, stdoutStyle())
+}
+
+func printStatusStyled(b []byte, name string, asJSON bool, style termStyle) error {
 	var status struct {
 		Summary                    incidents.StatusSummary                 `json:"summary"`
 		Checks                     map[string]incidents.CheckStatus        `json:"checks"`
@@ -1173,30 +1278,65 @@ func printStatus(b []byte, name string, asJSON bool) error {
 			return e
 		}
 	} else {
-		keys := []string{}
+		alphaKeys := make([]string, 0, len(status.Checks))
 		for k := range status.Checks {
-			keys = append(keys, k)
+			alphaKeys = append(alphaKeys, k)
 		}
-		sort.Strings(keys)
+		sort.Strings(alphaKeys)
+		keys := append([]string(nil), alphaKeys...)
+		sortCheckKeys(keys, func(k string) string { return status.Checks[k].State })
 		if name == "" && len(keys) > 0 {
-			fmt.Println(statusSummaryLine(keys, status.Checks))
+			fmt.Println(statusSummaryLineStyled(alphaKeys, status.Checks, style))
+			fmt.Println()
 		}
-		width := nameColumnWidth(keys, 28)
+		nameItems := make([]string, 0, len(keys))
+		stateItems := make([]string, 0, len(keys))
 		for _, key := range keys {
 			st := status.Checks[key]
-			fmt.Printf("%-*s %-12s %s\n", width, key, st.State, st.Explanation())
+			nameItems = append(nameItems, cleanText(key))
+			stateItems = append(stateItems, cleanText(st.State))
+			for _, unit := range checksandalerts.Names(st.FindingStatuses) {
+				nameItems = append(nameItems, "  "+cleanText(unit))
+				stateItems = append(stateItems, cleanText(st.FindingStatuses[unit].State))
+			}
+		}
+		nameWidth := cappedColumnWidth(nameItems, maxNameColumnWidth)
+		stateWidth := cappedColumnWidth(stateItems, 0)
+		inHealthySection := false
+		for i, key := range keys {
+			st := status.Checks[key]
+			if i > 0 {
+				if name != "" {
+					fmt.Println()
+				} else if !inHealthySection && st.State == "ok" && status.Checks[keys[i-1]].State != "ok" {
+					fmt.Println()
+					inHealthySection = true
+				}
+			}
+			if st.State == "ok" {
+				inHealthySection = true
+			}
+			line := padColumn(cleanText(key), nameWidth) + "  " + style.paddedState(cleanText(st.State), stateWidth)
+			if exp := cleanText(st.Explanation()); exp != "" {
+				line += "  " + exp
+			}
+			fmt.Println(strings.TrimRight(line, " "))
 			// A check whose module is not core says which kind of module
 			// that is: the configuration does not show it.
 			if st.Module != "" && st.ModuleKind != "core" {
-				fmt.Printf("  module %s: %s\n", st.Module, config.ModuleKindWords(st.ModuleKind))
+				fmt.Printf("  module %s: %s\n", cleanText(st.Module), config.ModuleKindWords(st.ModuleKind))
 			}
 			// An every_systemd_unit check has one line for each failed unit.
 			for _, unit := range checksandalerts.Names(st.FindingStatuses) {
 				u := st.FindingStatuses[unit]
-				fmt.Printf("  %-*s %-12s %s\n", width-2, unit, u.State, u.Explanation())
+				unitLine := padColumn("  "+cleanText(unit), nameWidth) + "  " + style.paddedState(cleanText(u.State), stateWidth)
+				if exp := cleanText(u.Explanation()); exp != "" {
+					unitLine += "  " + exp
+				}
+				fmt.Println(strings.TrimRight(unitLine, " "))
 			}
 			if name != "" {
-				fmt.Printf("  Config: %s\n", st.Source)
+				fmt.Printf("  Config: %s\n", cleanText(st.Source.String()))
 				if st.Deadline.IsZero() {
 					fmt.Printf("  Rule: check every %s, time limit per run %s, alert after failing for %s, recovered after healthy for %s\n", st.Timing.CheckEvery, st.Timing.TimeLimitPerRun, st.Timing.AlertAfterFailingFor, st.Timing.RecoveredAfterHealthyFor)
 				} else {
@@ -1214,7 +1354,7 @@ func printStatus(b []byte, name string, asJSON bool) error {
 				if unknown := st.AlertDestinationsTheHubDoesNotHave; len(unknown) > 0 {
 					fmt.Printf("  The hub has no destination named %s. Destinations listed in send_alerts_only_to_destinations that the hub knows still receive alerts. If the hub knows none of the listed destinations, the check's alerts go to every destination whose alert_severities include the alert's severity.\n", strings.Join(unknown, ", "))
 				}
-				printObservation(st.Last)
+				printObservation(st.Last, false)
 				if st.FailureIncident.Evidence != nil {
 					fmt.Println("  Failure evidence:")
 					printEvidence(st.FailureIncident.Evidence)
@@ -1225,34 +1365,37 @@ func printStatus(b []byte, name string, asJSON bool) error {
 				}
 				for _, unit := range checksandalerts.Names(st.FindingStatuses) {
 					if t := st.FindingStatuses[unit].FailureIncident; t.Incident != "" {
-						fmt.Printf("  Open failure incident of %s, alert severity %s:\n", unit, t.AlertSeverity)
+						fmt.Printf("  Open failure incident of %s, alert severity %s:\n", cleanText(unit), t.AlertSeverity)
 						printEvidence(t.Evidence)
 					}
 				}
 			}
 		}
+		if len(keys) > 0 {
+			fmt.Println()
+		}
 		// A check that fails while a check that it names as its cause fails
 		// sends no alert; each such check has a line that says so.
-		for _, key := range keys {
+		for _, key := range alphaKeys {
 			if sentence := status.Checks[key].KeptQuietSentence(); sentence != "" {
-				fmt.Println(sentence)
+				fmt.Println(cleanText(sentence))
 			}
 		}
 		for _, n := range checksandalerts.Names(status.Maintenance) {
-			fmt.Printf("Maintenance on: %s %s\n", n, status.Maintenance[n].Describe())
+			fmt.Printf("Maintenance on: %s %s\n", cleanText(n), cleanText(status.Maintenance[n].Describe()))
 		}
 		fmt.Println(status.Delivery.Describe())
 		for _, failing := range status.Delivery.FailingDestinations {
-			fmt.Println(failing.Describe())
+			fmt.Println(cleanText(failing.Describe()))
 		}
 		for _, unit := range checksandalerts.Names(status.SystemdUnitRestartAttempts) {
-			fmt.Printf("Systemd unit restarts %s: %s\n", unit, attemptsUsed(status.SystemdUnitRestartAttempts[unit]))
+			fmt.Printf("Systemd unit restarts %s: %s\n", cleanText(unit), cleanText(attemptsUsed(status.SystemdUnitRestartAttempts[unit])))
 		}
 		for _, group := range checksandalerts.Names(status.RecoveryCommandAttempts) {
-			fmt.Printf("Recovery command %s: %s\n", group, attemptsUsed(status.RecoveryCommandAttempts[group]))
+			fmt.Printf("Recovery command %s: %s\n", cleanText(group), cleanText(attemptsUsed(status.RecoveryCommandAttempts[group])))
 		}
 		if h := status.Hub; h != nil {
-			line := "Fleet hub: " + h.Address + " as " + h.Node + "; "
+			line := "Fleet hub: " + cleanText(h.Address) + " as " + cleanText(h.Node) + "; "
 			if h.LastReport.IsZero() {
 				line += "no report accepted yet"
 			} else {
@@ -1262,16 +1405,16 @@ func printStatus(b []byte, name string, asJSON bool) error {
 				line += "; no settings from the hub yet, so alerts wait for the hub"
 			}
 			if h.LastError != "" {
-				line += "; error at " + h.ErrorAt.Format(time.RFC3339) + ": " + h.LastError
+				line += "; error at " + h.ErrorAt.Format(time.RFC3339) + ": " + cleanText(h.LastError)
 			}
 			fmt.Println(line)
 		}
 		if status.FleetHub != "" {
-			fmt.Printf("Fleet hub: nodes report to %s; see mmwatchdog fleet\n", status.FleetHub)
+			fmt.Printf("Fleet hub: nodes report to %s; see mmwatchdog fleet\n", cleanText(status.FleetHub))
 		}
 		for _, destination := range status.MMHotlineDestinations {
-			prefix := "MMHotline " + destination.Destination + ": "
-			line := prefix + destination.URL
+			prefix := "MMHotline " + cleanText(destination.Destination) + ": "
+			line := prefix + cleanText(destination.URL)
 			if destination.LastSignedAnswerAt == nil {
 				line += " has not given a signed answer yet"
 			} else {
@@ -1280,7 +1423,7 @@ func printStatus(b []byte, name string, asJSON bool) error {
 			fmt.Println(line)
 			for _, problem := range append(destination.DeliveryProblems, destination.ClockWarning, destination.CheckInShortened) {
 				if problem != "" {
-					fmt.Println(prefix + problem)
+					fmt.Println(prefix + cleanText(problem))
 				}
 			}
 		}
@@ -1288,7 +1431,7 @@ func printStatus(b []byte, name string, asJSON bool) error {
 			fmt.Println(sentence)
 		}
 		if status.StorageError != "" {
-			fmt.Println("Storage:", status.StorageError)
+			fmt.Println("Storage:", cleanText(status.StorageError))
 		}
 		if status.SendsAlertsToNobody {
 			fmt.Println("This node sends alerts to nobody.")
@@ -1319,42 +1462,77 @@ func printEvidence(e *checksandalerts.Evidence) {
 	if e == nil {
 		return
 	}
-	fmt.Printf("  Confirmed incident: %s\n  Config at failure: %s\n", e.Incident, e.Source)
+	fmt.Printf("  Confirmed incident: %s\n  Config at failure: %s\n", cleanText(e.Incident), cleanText(e.Source.String()))
 	// A heartbeat has no waiting times; its message states its rule.
 	if e.Timing != (checksandalerts.Timing{}) {
 		fmt.Printf("  Waiting times: alert after failing for %s, recovered after healthy for %s\n", e.Timing.AlertAfterFailingFor, e.Timing.RecoveredAfterHealthyFor)
 	}
-	fmt.Printf("  Result: %s — %q\n", e.Observation.Status, e.Observation.Message)
-	printObservation(e.Observation)
+	fmt.Printf("  Result: %s — %s\n", cleanText(e.Observation.Status), cleanText(e.Observation.Message))
+	printObservation(e.Observation, false)
 	if e.Truncated {
 		fmt.Println("  Evidence truncated to the retained size limit")
 	}
 }
-func printObservation(o checksandalerts.Observation) {
+
+func observationHasLines(o checksandalerts.Observation, conciseOK bool) bool {
+	if o.SampleWindow > 0 || o.Stdout != "" || o.Stderr != "" || len(o.Findings) > 0 || len(o.Details) > 0 || len(o.Measurements) > 0 {
+		return true
+	}
+	if !(conciseOK && o.Status == "ok") {
+		if !o.At.IsZero() || o.ExitCode != nil {
+			return true
+		}
+	} else if o.ExitCode != nil && *o.ExitCode != 0 {
+		return true
+	}
+	return false
+}
+
+func printOutputBlock(label, raw string) {
+	text := strings.TrimSuffix(cleanMultiline(raw), "\n")
+	if !strings.Contains(text, "\n") {
+		fmt.Printf("  %s: %s\n", label, text)
+		return
+	}
+	fmt.Printf("  %s:\n", label)
+	for _, line := range strings.Split(text, "\n") {
+		if line == "" {
+			fmt.Println()
+		} else {
+			fmt.Println("    " + line)
+		}
+	}
+}
+
+func printObservation(o checksandalerts.Observation, conciseOK bool) {
 	if o.SampleWindow > 0 {
 		fmt.Printf("  Sample window: %s\n", o.SampleWindow)
 	}
-	if !o.At.IsZero() {
-		fmt.Println("  Observed:", o.At.Format(time.RFC3339Nano))
+	if !o.At.IsZero() && !(conciseOK && o.Status == "ok") {
+		fmt.Println("  Observed:", o.At.UTC().Round(time.Second).Format(time.RFC3339))
 	}
-	if o.ExitCode != nil {
+	if o.ExitCode != nil && !(conciseOK && o.Status == "ok" && *o.ExitCode == 0) {
 		fmt.Println("  Exit code:", *o.ExitCode)
 	}
 	if o.Stdout != "" {
-		fmt.Printf("  stdout: %q\n", o.Stdout)
+		printOutputBlock("stdout", o.Stdout)
 	}
 	if o.Stderr != "" {
-		fmt.Printf("  stderr: %q\n", o.Stderr)
+		printOutputBlock("stderr", o.Stderr)
 	}
 	for _, finding := range o.Findings {
-		fmt.Println("  Finding " + finding.ID + ": " + finding.Message)
+		fmt.Println("  Finding " + cleanText(finding.ID) + ": " + cleanText(finding.Message))
 	}
 	for _, line := range o.Details {
-		fmt.Println("  " + line)
+		fmt.Println("  " + cleanText(line))
 	}
 	for _, n := range checksandalerts.Names(o.Measurements) {
 		v := o.Measurements[n]
-		fmt.Printf("  %s: %g %s\n", n, v.Value, v.Unit)
+		if v.Unit != "" {
+			fmt.Printf("  %s: %s %s\n", cleanText(n), textNumber(v.Value), cleanText(v.Unit))
+		} else {
+			fmt.Printf("  %s: %s\n", cleanText(n), textNumber(v.Value))
+		}
 	}
 }
 func sendHeartbeat(ctx context.Context, name, url, tokenPath, trustedCertificateAuthorityPath string) error {
@@ -1465,19 +1643,6 @@ func sendHeartbeat(ctx context.Context, name, url, tokenPath, trustedCertificate
 		}
 	}
 	return last
-}
-
-// nameColumnWidth returns the width of a table's name column: at least
-// minimum, and wide enough for the longest name, so that every state lines
-// up under the others.
-func nameColumnWidth(names []string, minimum int) int {
-	width := minimum
-	for _, n := range names {
-		if len(n) > width {
-			width = len(n)
-		}
-	}
-	return width
 }
 
 // noEventsText says that the node keeps no event of what events asked for,

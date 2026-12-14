@@ -3,20 +3,24 @@ package main
 import (
 	"encoding/json"
 	"fmt"
-	"reflect"
 	"strings"
 	"time"
-	"unicode"
 
 	"mmwatchdog/internal/checksandalerts"
 	"mmwatchdog/internal/fleet"
 )
+
+const defaultNodeEventsLimit = 15
 
 // printFleet compresses healthy nodes to a count and expands the rest. It
 // exits with the worst node's code. The view of one node group shows the
 // nodes of that node group and leaves out what is about the whole fleet: the
 // hub-outage alerter nodes and the refused joins.
 func printFleet(b []byte, asJSON bool, now time.Time) error {
+	return printFleetStyled(b, asJSON, now, stdoutStyle())
+}
+
+func printFleetStyled(b []byte, asJSON bool, now time.Time, st termStyle) error {
 	var f fleet.Fleet
 	if e := json.Unmarshal(b, &f); e != nil {
 		return e
@@ -28,9 +32,12 @@ func printFleet(b []byte, asJSON bool, now time.Time) error {
 	} else {
 		f = cleaned(f)
 		healthy := 0
+		unhealthy := []fleet.FleetNode{}
 		for _, s := range f.Nodes {
 			if isHealthy(s, now) {
 				healthy++
+			} else {
+				unhealthy = append(unhealthy, s)
 			}
 		}
 		if f.NodeGroup != "" {
@@ -38,13 +45,26 @@ func printFleet(b []byte, asJSON bool, now time.Time) error {
 		} else {
 			fmt.Printf("Fleet at %s: %s, %d healthy\n", f.Address, countOf(len(f.Nodes), "node"), healthy)
 		}
-		for _, s := range f.Nodes {
-			if !isHealthy(s, now) {
-				printNodeLine(s, now)
+		if len(unhealthy) > 0 {
+			names := make([]string, len(unhealthy))
+			states := make([]string, len(unhealthy))
+			healths := make([]string, len(unhealthy))
+			for i, s := range unhealthy {
+				names[i] = s.Name
+				states[i] = s.State
+				healths[i] = exitCodeLabel(s.ExitCode)
+			}
+			nameWidth := cappedColumnWidth(names, maxNodeColumnWidth)
+			stateWidth := cappedColumnWidth(states, 0)
+			healthWidth := cappedColumnWidth(healths, 0)
+			for _, s := range unhealthy {
+				fmt.Println()
+				printNodeLine(s, now, nameWidth, stateWidth, healthWidth, st)
 			}
 		}
+		footer := []string{}
 		if f.SetAsideFindingCount > 0 {
-			fmt.Printf("Set aside: %s on %s\n", countOf(f.SetAsideFindingCount, "finding"), countOf(f.NodesWithSetAsideFindings, "node"))
+			footer = append(footer, fmt.Sprintf("Set aside: %s on %s", countOf(f.SetAsideFindingCount, "finding"), countOf(f.NodesWithSetAsideFindings, "node")))
 		}
 		if f.NodeGroup == "" {
 			outageAlerters := []string{}
@@ -56,25 +76,31 @@ func printFleet(b []byte, asJSON bool, now time.Time) error {
 			if len(outageAlerters) == 0 {
 				outageAlerters = append(outageAlerters, "none; no other node reports")
 			}
-			fmt.Println("Hub-outage alerter nodes:", strings.Join(outageAlerters, ", "))
+			footer = append(footer, "Hub-outage alerter nodes: "+strings.Join(outageAlerters, ", "))
 		}
 		for _, s := range f.Nodes {
 			if s.NodeStatusReport != nil {
 				for _, n := range checksandalerts.Names(s.NodeStatusReport.Maintenance) {
-					fmt.Printf("Maintenance: %s %s %s\n", s.Name, n, s.NodeStatusReport.Maintenance[n].Describe())
+					footer = append(footer, fmt.Sprintf("Maintenance: %s %s %s", s.Name, n, s.NodeStatusReport.Maintenance[n].Describe()))
 				}
 			}
 		}
 		// How far back the hub's measurement history of nodes reaches is a
 		// fact about the whole fleet too, and no storage problem.
 		if sentence := f.MeasurementHistoryOfNodes.CutShortSentence(now); sentence != "" && f.NodeGroup == "" {
-			fmt.Println(sentence)
+			footer = append(footer, sentence)
 		}
 		if r := f.RefusedJoins; r.Count > 0 && f.NodeGroup == "" {
-			fmt.Printf("Refused joins: %d with a wrong join code, latest from %s at %s\n", r.Count, r.Address, r.Last.Format(time.RFC3339))
+			footer = append(footer, fmt.Sprintf("Refused joins: %d with a wrong join code, latest from %s at %s", r.Count, r.Address, r.Last.Format(time.RFC3339)))
 		}
 		if f.StorageError != "" {
-			fmt.Println("Storage:", f.StorageError)
+			footer = append(footer, st.red("Storage:")+" "+f.StorageError)
+		}
+		if len(footer) > 0 && len(unhealthy) > 0 {
+			fmt.Println()
+		}
+		for _, line := range footer {
+			fmt.Println(line)
 		}
 	}
 	if f.ExitCode != 0 {
@@ -85,7 +111,7 @@ func printFleet(b []byte, asJSON bool, now time.Time) error {
 
 func outageAlerterPreference(s fleet.FleetNode) string {
 	if s.PreferOutageAlerter {
-		return " (prefer_this_node_as_hub_outage_alerter is enabled)"
+		return " (preferred)"
 	}
 	return ""
 }
@@ -101,10 +127,13 @@ func recentConflict(s fleet.FleetNode, now time.Time) bool {
 
 // printNodeLine prints an expanded node and what needs attention on it. A
 // silent node's details are its last known state.
-func printNodeLine(s fleet.FleetNode, now time.Time) {
-	line := fmt.Sprintf("%-24s %-10s exit %d", s.Name, s.State, s.ExitCode)
+func printNodeLine(s fleet.FleetNode, now time.Time, nameWidth, stateWidth, healthWidth int, st termStyle) {
+	health := exitCodeLabel(s.ExitCode)
+	line := padColumn(s.Name, nameWidth) + "  " + st.paddedState(s.State, stateWidth) + "  " + st.paddedState(health, healthWidth)
 	if s.NodeStatusReport != nil && s.State != "silent" {
-		line += "  " + nodeResourceLine(s.NodeStatusReport.NodeResources)
+		if res := nodeResourceLine(s.NodeStatusReport.NodeResources); res != "" {
+			line += "  " + res
+		}
 	}
 	fmt.Println(line + "  " + contact(s, now))
 	if len(s.NodeGroups) > 0 {
@@ -134,7 +163,7 @@ func printNodeLine(s fleet.FleetNode, now time.Time) {
 		if !a.Since.IsZero() {
 			since = " since " + a.Since.Format(time.RFC3339)
 		}
-		fmt.Printf("%s%s %s%s: %s\n", prefix, about, a.State, since, a.Message)
+		fmt.Printf("%s%s %s%s: %s\n", prefix, about, st.state(a.State), since, a.Message)
 	}
 	for _, failing := range s.NodeStatusReport.Delivery.FailingDestinations {
 		fmt.Println(prefix + failing.Describe())
@@ -162,9 +191,13 @@ func nodeResourceLine(node map[string]checksandalerts.Measurement) string {
 	return strings.Join(parts, "  ")
 }
 
-// printNode shows one node's checks, incidents with evidence, recent
-// events, and last contact. It exits with that node's code.
+// printNode shows one node's overview, checks, incidents with evidence, and
+// recent events. It exits with that node's code.
 func printNode(b []byte, asJSON bool, now time.Time) error {
+	return printNodeStyled(b, asJSON, false, now, stdoutStyle())
+}
+
+func printNodeStyled(b []byte, asJSON, allEvents bool, now time.Time, st termStyle) error {
 	var s fleet.FleetNode
 	if e := json.Unmarshal(b, &s); e != nil {
 		return e
@@ -175,10 +208,12 @@ func printNode(b []byte, asJSON bool, now time.Time) error {
 		}
 	} else {
 		s = cleaned(s)
-		fmt.Printf("%s: %s, exit %d\n", s.Name, s.State, s.ExitCode)
+		fmt.Printf("%s: %s, %s\n", st.bold(s.Name), st.state(s.State), st.state(exitCodeLabel(s.ExitCode)))
 		if s.StorageError != "" {
-			fmt.Println("Storage:", s.StorageError)
+			fmt.Println(st.red("Storage:"), s.StorageError)
 		}
+		fmt.Println()
+		fmt.Println(st.bold("Overview"))
 		fmt.Println("  Contact:", contact(s, now))
 		joined := "  Joined: " + s.Joined.Format(time.RFC3339)
 		if s.Address != "" {
@@ -196,7 +231,7 @@ func printNode(b []byte, asJSON bool, now time.Time) error {
 		if s.OutageAlerter {
 			fmt.Println("  Watches the hub" + outageAlerterPreference(s))
 		} else if s.PreferOutageAlerter {
-			fmt.Println("  Prefers to watch the hub (prefer_this_node_as_hub_outage_alerter); another preferred node has the role")
+			fmt.Println("  Prefers to watch the hub; another preferred node has the role")
 		}
 		if s.ClockOffset != 0 {
 			fmt.Printf("  Clock offset: %s\n", s.ClockOffset.Round(time.Second))
@@ -205,8 +240,10 @@ func printNode(b []byte, asJSON bool, now time.Time) error {
 			fmt.Printf("  Name conflict: a node at %s claimed this name at %s\n", s.Conflict.Address, s.Conflict.At.Format(time.RFC3339))
 		}
 		if r := s.NodeStatusReport; r != nil {
-			fmt.Printf("  Build: mmwatchdog %s (%s, %s/%s); configuration %.12s\n", r.Build.Version, r.Build.Revision, r.Build.OS, r.Build.Arch, r.Config)
-			fmt.Println("  Node resources:", nodeResourceLine(r.NodeResources))
+			fmt.Printf("  Build: mmwatchdog %s (%s, %s/%s); configuration %.12s\n", r.Build.Version, shortRevision(r.Build.Revision), r.Build.OS, r.Build.Arch, r.Config)
+			if res := nodeResourceLine(r.NodeResources); res != "" {
+				fmt.Println("  Node resources:", res)
+			}
 			fmt.Println("  " + r.Delivery.Describe())
 			// The latest error is printed on its own only when no failing
 			// destination shows it: it can be the mmhotline destination's.
@@ -224,43 +261,90 @@ func printNode(b []byte, asJSON bool, now time.Time) error {
 			for _, n := range checksandalerts.Names(r.Maintenance) {
 				fmt.Printf("  Maintenance: %s %s\n", n, r.Maintenance[n].Describe())
 			}
-			checkNames := checksandalerts.Names(r.Checks)
-			width := nameColumnWidth(checkNames, 28)
-			for _, key := range checkNames {
-				c := r.Checks[key]
-				fmt.Printf("%-*s %-12s %s\n", width, key, c.State, c.Message)
-				// An every_systemd_unit check has one line for each failed unit.
-				for _, unit := range checksandalerts.Names(c.Findings) {
-					u := c.Findings[unit]
-					message := u.Message
-					for _, a := range s.SetAsideFindings {
-						if a.Check == key && a.Finding == unit {
-							message = "set aside (" + a.Reason + ") until the exact finding changes"
+			if len(r.Checks) > 0 {
+				fmt.Println()
+				fmt.Println(st.bold("Checks"))
+				checkNames := checksandalerts.Names(r.Checks)
+				sortCheckKeys(checkNames, func(k string) string { return r.Checks[k].State })
+				nameItems := make([]string, 0, len(checkNames))
+				stateItems := make([]string, 0, len(checkNames))
+				for _, key := range checkNames {
+					c := r.Checks[key]
+					nameItems = append(nameItems, key)
+					stateItems = append(stateItems, c.State)
+					for _, unit := range checksandalerts.Names(c.Findings) {
+						nameItems = append(nameItems, "  "+unit)
+						stateItems = append(stateItems, c.Findings[unit].State)
+					}
+				}
+				nameWidth := cappedColumnWidth(nameItems, maxNameColumnWidth)
+				stateWidth := cappedColumnWidth(stateItems, 0)
+				inHealthySection := false
+				prevExpanded := false
+				for i, key := range checkNames {
+					c := r.Checks[key]
+					hasDetails := len(c.Findings) > 0 || c.FailureIncident != nil || c.CannotCheckIncident != nil
+					if i > 0 {
+						if !inHealthySection && c.State == "ok" && r.Checks[checkNames[i-1]].State != "ok" {
+							fmt.Println()
+							inHealthySection = true
+						} else if prevExpanded || hasDetails {
+							fmt.Println()
 						}
 					}
-					fmt.Printf("  %-*s %-12s %s\n", width-2, unit, u.State, message)
-				}
-				if c.FailureIncident != nil {
-					fmt.Println("  Failure evidence:")
-					printEvidence(c.FailureIncident.Evidence)
-				}
-				if c.CannotCheckIncident != nil {
-					fmt.Println("  Cannot-check evidence:")
-					printEvidence(c.CannotCheckIncident.Evidence)
-				}
-				for _, unit := range checksandalerts.Names(c.Findings) {
-					if t := c.Findings[unit].FailureIncident; t != nil {
-						fmt.Printf("  Open failure incident of %s, alert severity %s:\n", unit, t.AlertSeverity)
-						printEvidence(t.Evidence)
+					if c.State == "ok" {
+						inHealthySection = true
 					}
+					line := padColumn(key, nameWidth) + "  " + st.paddedState(c.State, stateWidth)
+					if c.Message != "" {
+						line += "  " + c.Message
+					}
+					fmt.Println(strings.TrimRight(line, " "))
+					// An every_systemd_unit check has one line for each failed unit.
+					for _, unit := range checksandalerts.Names(c.Findings) {
+						u := c.Findings[unit]
+						message := u.Message
+						for _, a := range s.SetAsideFindings {
+							if a.Check == key && a.Finding == unit {
+								message = "set aside (" + a.Reason + ") until the exact finding changes"
+							}
+						}
+						unitLine := padColumn("  "+unit, nameWidth) + "  " + st.paddedState(u.State, stateWidth)
+						if message != "" {
+							unitLine += "  " + message
+						}
+						fmt.Println(strings.TrimRight(unitLine, " "))
+					}
+					if c.FailureIncident != nil {
+						fmt.Println("  Failure evidence:")
+						printEvidence(c.FailureIncident.Evidence)
+					}
+					if c.CannotCheckIncident != nil {
+						fmt.Println("  Cannot-check evidence:")
+						printEvidence(c.CannotCheckIncident.Evidence)
+					}
+					for _, unit := range checksandalerts.Names(c.Findings) {
+						if t := c.Findings[unit].FailureIncident; t != nil {
+							fmt.Printf("  Open failure incident of %s, alert severity %s:\n", unit, t.AlertSeverity)
+							printEvidence(t.Evidence)
+						}
+					}
+					prevExpanded = hasDetails
 				}
 			}
 		}
 		if len(s.Events) > 0 {
-			fmt.Println("Recent events:")
-		}
-		for _, ev := range s.Events {
-			fmt.Printf("%s %-20s %s %s\n", ev.At.Format(time.RFC3339), ev.Type, subjectOfEvent(ev), ev.Message)
+			fmt.Println()
+			fmt.Println(st.bold("Recent events"))
+			shown := s.Events
+			truncated := !allEvents && len(shown) > defaultNodeEventsLimit
+			if truncated {
+				shown = shown[:defaultNodeEventsLimit]
+			}
+			printEvents(shown, false, st)
+			if truncated {
+				fmt.Printf("Showing %d of %d events; use --last or --since to see more.\n", len(shown), len(s.Events))
+			}
 		}
 	}
 	if s.ExitCode != 0 {
@@ -272,6 +356,10 @@ func printNode(b []byte, asJSON bool, now time.Time) error {
 // printFindings shows every node with a finding of one check: each finding,
 // then each exact finding with the nodes that have it.
 func printFindings(b []byte, asJSON bool) error {
+	return printFindingsStyled(b, asJSON, stdoutStyle())
+}
+
+func printFindingsStyled(b []byte, asJSON bool, st termStyle) error {
 	var found fleet.FindingsOfCheck
 	if e := json.Unmarshal(b, &found); e != nil {
 		return e
@@ -281,14 +369,22 @@ func printFindings(b []byte, asJSON bool) error {
 	}
 	found = cleaned(found)
 	nodes := map[string]bool{}
+	var nodeNames, states, severities []string
 	for _, f := range found.Findings {
 		for _, n := range f.Nodes {
 			nodes[n.Node] = true
+			nodeNames = append(nodeNames, n.Node)
+			states = append(states, n.State)
+			severities = append(severities, n.AlertSeverity)
 		}
 	}
+	nodeWidth := cappedColumnWidth(nodeNames, maxNodeColumnWidth)
+	stateWidth := cappedColumnWidth(states, 0)
+	sevWidth := cappedColumnWidth(severities, 0)
 	fmt.Printf("%s: %s on %s\n", found.Check, countOf(len(found.Findings), "finding"), countOf(len(nodes), "node"))
 	for _, f := range found.Findings {
-		fmt.Println(f.Finding)
+		fmt.Println()
+		fmt.Println(st.bold(f.Finding))
 		for i, n := range f.Nodes {
 			if i == 0 || n.ExactFinding != f.Nodes[i-1].ExactFinding {
 				exact, count := n.ExactFinding, 0
@@ -302,15 +398,15 @@ func printFindings(b []byte, asJSON bool) error {
 				}
 				fmt.Printf("  %s: %s\n", exact, countOf(count, "node"))
 			}
-			line := fmt.Sprintf("    %-24s %-12s %-5s", n.Node, n.State, n.AlertSeverity)
+			line := "    " + padColumn(n.Node, nodeWidth) + "  " + st.paddedState(n.State, stateWidth) + "  " + st.paddedSeverity(n.AlertSeverity, sevWidth)
 			if !n.FailingSince.IsZero() {
-				line += " failing since " + n.FailingSince.Format(time.RFC3339)
+				line += "  failing since " + n.FailingSince.Format(time.RFC3339)
 			}
 			if n.NodeState != "reporting" {
-				line += " (node " + n.NodeState + ")"
+				line += "  (node " + st.state(n.NodeState) + ")"
 			}
 			if n.SetAside {
-				line += " set aside (" + n.SetAsideReason + ")"
+				line += "  set aside (" + n.SetAsideReason + ")"
 			}
 			fmt.Println(strings.TrimRight(line, " "))
 		}
@@ -321,6 +417,10 @@ func printFindings(b []byte, asJSON bool) error {
 // printSetAsideFindings shows each set-aside entry in force, with what it
 // covers now.
 func printSetAsideFindings(b []byte, asJSON bool) error {
+	return printSetAsideFindingsStyled(b, asJSON, stdoutStyle())
+}
+
+func printSetAsideFindingsStyled(b []byte, asJSON bool, st termStyle) error {
 	var listing struct {
 		SetAsideFindings []fleet.SetAsideFindingNow `json:"set_aside_findings"`
 	}
@@ -339,82 +439,31 @@ func printSetAsideFindings(b []byte, asJSON bool) error {
 		if i > 0 {
 			fmt.Println()
 		}
-		fmt.Printf("%s: %s\n", e.Check, e.Finding)
+		fmt.Println(st.bold(e.Check + ": " + e.Finding))
 		fmt.Println("  Exact finding:", e.ExactFinding)
 		fmt.Println("  Reason:", e.Reason)
 		fmt.Println("  Investigation note:", e.InvestigationNote)
 		fmt.Printf("  Set aside by %s on %s\n", e.SetAsideBy, e.SetAsideOn)
-		covers := "  Covers " + countOf(e.CoveredNodeCount, "node") + " now"
-		if len(e.CoveredNodes) > 0 {
-			covers += ": " + strings.Join(e.CoveredNodes, ", ")
-			if more := e.CoveredNodeCount - len(e.CoveredNodes); more > 0 {
-				covers += fmt.Sprintf(", and %d more", more)
-			}
-		}
-		fmt.Println(covers)
+		var status string
 		if e.MatchesNoNodeNow {
-			fmt.Println("  Matches no node now")
+			status = st.state("stale") + " — matches no node now"
 		} else {
-			fmt.Println("  Matches a node now")
+			covers := "covers " + countOf(e.CoveredNodeCount, "node")
+			if len(e.CoveredNodes) > 0 {
+				nodeList := strings.Join(e.CoveredNodes, ", ")
+				if more := e.CoveredNodeCount - len(e.CoveredNodes); more > 0 {
+					nodeList += fmt.Sprintf(", and %d more", more)
+				}
+				covers += " (" + nodeList + ")"
+			}
+			status = st.state("active") + " — " + covers
 		}
-		fmt.Printf("  Nodes that cannot check now: %d\n", e.NodesThatCannotCheckNow)
+		if e.NodesThatCannotCheckNow > 0 {
+			status += fmt.Sprintf("; %s cannot check", countOf(e.NodesThatCannotCheckNow, "node"))
+		}
+		fmt.Println("  Status:", status)
 	}
 	return nil
-}
-
-// cleaned returns a copy of v with the control characters in every string
-// replaced, so text a node sent cannot write terminal escapes. JSON output
-// relies on JSON escaping instead.
-func cleaned[T any](v T) T {
-	return clean(reflect.ValueOf(v)).Interface().(T)
-}
-func clean(v reflect.Value) reflect.Value {
-	// Only strings and containers need cleaning; all other values are returned unchanged.
-	//exhaustive:ignore
-	switch v.Kind() {
-	case reflect.String:
-		return reflect.ValueOf(strings.Map(func(r rune) rune {
-			if unicode.IsControl(r) {
-				return unicode.ReplacementChar
-			}
-			return r
-		}, v.String())).Convert(v.Type())
-	case reflect.Pointer:
-		if v.IsNil() {
-			return v
-		}
-		p := reflect.New(v.Type().Elem())
-		p.Elem().Set(clean(v.Elem()))
-		return p
-	case reflect.Struct:
-		c := reflect.New(v.Type()).Elem()
-		c.Set(v)
-		for i := 0; i < c.NumField(); i++ {
-			if c.Field(i).CanSet() {
-				c.Field(i).Set(clean(v.Field(i)))
-			}
-		}
-		return c
-	case reflect.Slice:
-		if v.IsNil() {
-			return v
-		}
-		c := reflect.MakeSlice(v.Type(), v.Len(), v.Len())
-		for i := 0; i < v.Len(); i++ {
-			c.Index(i).Set(clean(v.Index(i)))
-		}
-		return c
-	case reflect.Map:
-		if v.IsNil() {
-			return v
-		}
-		c := reflect.MakeMapWithSize(v.Type(), v.Len())
-		for it := v.MapRange(); it.Next(); {
-			c.SetMapIndex(clean(it.Key()), clean(it.Value()))
-		}
-		return c
-	}
-	return v
 }
 
 // countOf writes a count with its noun in the right number form: "1 node",

@@ -529,18 +529,18 @@ func TestModuleUsageCommand(t *testing.T) {
 	}
 	indent := strings.Repeat(" ", len("legacy_backup")+5)
 	want := "Core modules (built into MMWatchdog)\n" +
-		"  http            " + checkFile + ":9, " + checkFile + ":17\n" +
-		"  webhook         " + destinationFile + ":9\n" +
+		"  http            check_groups/myapp.yml:9, check_groups/myapp.yml:17\n" +
+		"  webhook         alert_destinations.yml:9\n" +
 		"\nOfficial extra modules (Starlark, shipped with MMWatchdog " + version + ")\n" +
-		"  slack           " + official + "/slack/\n" + indent + destinationFile + ":4\n" +
+		"  slack           " + official + "/slack/\n" + indent + "alert_destinations.yml:4\n" +
 		"\nThe project's own modules\n" +
-		"  legacy_backup   " + external + "/legacy_backup/   executable\n" + indent + checkFile + ":16\n" +
+		"  legacy_backup   " + external + "/legacy_backup/   executable\n" + indent + "check_groups/myapp.yml:16\n" +
 		indent + "MMWatchdog does not see what an executable does on this node.\n" + indent + "The local node must provide everything the executable needs.\n" +
-		"  queued_jobs     " + external + "/queued_jobs/   Starlark\n" + indent + checkFile + ":12\n"
+		"  queued_jobs     " + external + "/queued_jobs/   Starlark\n" + indent + "check_groups/myapp.yml:12\n"
 	if got := usage(); got != want {
 		t.Fatalf("got\n%s\nwant\n%s", got, want)
 	}
-	if got, want := usage("queued_jobs"), "The project's own modules\n  queued_jobs   "+external+"/queued_jobs/   Starlark\n"+strings.Repeat(" ", len("queued_jobs")+5)+checkFile+":12\n"; got != want {
+	if got, want := usage("queued_jobs"), "The project's own modules\n  queued_jobs   "+external+"/queued_jobs/   Starlark\n"+strings.Repeat(" ", len("queued_jobs")+5)+"check_groups/myapp.yml:12\n"; got != want {
 		t.Fatalf("got\n%s\nwant\n%s", got, want)
 	}
 	if err := run([]string{"module-usage", "slak", "--config-dir", dir}); errorCode(err) != 4 || err.Error() != "no check or alert destination in configuration directory "+dir+" uses module slak" {
@@ -615,7 +615,7 @@ func TestStatusShowsTheKindOfAModuleThatIsNotCore(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, want := range []string{
-		"myapp/job_queue_is_short     ok          ", "\n  module queued_jobs: the project's own, Starlark\n", "\n  module legacy_backup: the project's own, executable\n", "\n  module zfs_pool: official extra\n",
+		"myapp/job_queue_is_short  ok\n", "\n  module queued_jobs: the project's own, Starlark\n", "\n  module legacy_backup: the project's own, executable\n", "\n  module zfs_pool: official extra\n",
 	} {
 		if !strings.Contains(text, want) {
 			t.Errorf("mmwatchdog status lacks %q:\n%s", want, text)
@@ -723,7 +723,7 @@ func TestNoDestinationIsSaidPlainly(t *testing.T) {
 	}
 	os.WriteFile(filepath.Join(dir, "alert_destinations.yml"), []byte("destinations: {}\n"), 0600)
 	output, err := capture(t, func() error { return run([]string{"validate", "--config-dir", dir}) })
-	if err != nil || output != "Valid configuration: 1 check group, 0 alert destinations\nThis node sends alerts to nobody.\napp/systemd_unit_state: no destination receives alerts with alert_severity warn; add the severity to a destination's alert_severities, or change the check's send_alerts_only_to_destinations.\n" {
+	if err != nil || output != "Valid configuration: 1 check group, 0 alert destinations\nThis node sends alerts to nobody.\n\nWarning: app/systemd_unit_state: no destination receives alerts with alert_severity warn; add the severity to a destination's alert_severities, or change the check's send_alerts_only_to_destinations.\n" {
 		t.Fatalf("%q %v", output, err)
 	}
 	names, nobody := []string{"mail_administrator_chat", "mail_admin_chat"}, []string{}
@@ -763,9 +763,9 @@ func TestValidateNamesAlertTitlesThatWillBeShortened(t *testing.T) {
 	}
 	node, _ := hostName()
 	lines := strings.Split(strings.TrimSpace(output), "\n")
-	if len(lines) != 3 || lines[0] != "Valid configuration: 1 check group, 1 alert destination" ||
-		lines[1] != "An alert title has at most 120 characters. For node "+node+", MMWatchdog will shorten the alert titles listed below; shorten the check group name or check name to keep the full title:" ||
-		!strings.HasPrefix(lines[2], "  "+group+"/"+long+": the check's longest alert title has ") || !strings.HasSuffix(lines[2], "…, now SOS") {
+	if len(lines) != 4 || lines[0] != "Valid configuration: 1 check group, 1 alert destination" || lines[1] != "" ||
+		lines[2] != "Warning: An alert title has at most 120 characters. For node "+node+", MMWatchdog will shorten the alert titles listed below; shorten the check group name or check name to keep the full title:" ||
+		!strings.HasPrefix(lines[3], "  "+group+"/"+long+": the check's longest alert title has ") || !strings.HasSuffix(lines[3], "…, now SOS") {
 		t.Fatalf("%q", output)
 	}
 	output, err = capture(t, func() error { return run([]string{"validate", "--json", "--config-dir", dir}) })
@@ -871,7 +871,7 @@ func TestFleetViewCompressesHealthyServers(t *testing.T) {
 	if !errors.As(err, &code) || code != 1 {
 		t.Fatal("fleet exit", err)
 	}
-	for _, want := range []string{"3 nodes, 1 healthy", "app-2", "disk 71%", "web/http failed", "bad �[2J gateway", "web/disk unknown: has not run yet", "app-3", "silent", "(5m0s ago)", "Hub-outage alerter nodes: app-2 (prefer_this_node_as_hub_outage_alerter is enabled), app-3"} {
+	for _, want := range []string{"3 nodes, 1 healthy", "app-2", "disk 71%", "web/http failed", "bad �[2J gateway", "web/disk unknown: has not run yet", "app-3", "silent", "failed", "(5m0s ago)", "Hub-outage alerter nodes: app-2 (preferred), app-3"} {
 		if !strings.Contains(output, want) {
 			t.Errorf("missing %q: %s", want, output)
 		}
@@ -950,7 +950,7 @@ func TestFleetViewShowsNodeGroups(t *testing.T) {
 	}
 	group, _ := json.Marshal(fleet.Fleet{ExitCode: 1, Address: "util:8445", NodeGroup: "application_servers", Nodes: nodes[:2], RefusedJoins: refused})
 	output, err = capture(t, func() error { return printFleet(group, false, now) })
-	if !errors.As(err, &code) || code != 1 || !strings.HasPrefix(output, "Node group application_servers of the fleet at util:8445: 2 nodes, 1 healthy\napp-2 ") || strings.Contains(output, "Hub-outage alerter") || strings.Contains(output, "Refused joins") {
+	if !errors.As(err, &code) || code != 1 || !strings.HasPrefix(output, "Node group application_servers of the fleet at util:8445: 2 nodes, 1 healthy\n\napp-2  ") || strings.Contains(output, "Hub-outage alerter") || strings.Contains(output, "Refused joins") {
 		t.Fatal(output, err)
 	}
 	if output, _ = capture(t, func() error { return printFleet(group, true, now) }); !strings.Contains(output, `"node_group": "application_servers"`) || !strings.Contains(output, `"this_node_is_in_node_groups": [`) {
@@ -1102,7 +1102,7 @@ func TestCheckNowExitPrecedenceAndMaintenanceOutput(t *testing.T) {
 	}
 	// With --count-as-scheduled-run the daemon runs the scheduled runs, and the output says that they counted.
 	if output, err := capture([]string{"check-now", "app", "--count-as-scheduled-run"}); err != nil ||
-		output != "app/a                    ok       the restore drill passed\nThe runs counted as scheduled runs for check group app; run mmwatchdog status app to see the resulting check status.\n" {
+		output != "Check group app\n\na  ok  the restore drill passed\n\nThe runs counted as scheduled runs for check group app; run mmwatchdog status app to see the resulting check status.\n" {
 		t.Fatalf("%q %v", output, err)
 	}
 	output, err := capture([]string{"maintenance", "on", "app", "--for", "1h", "--reason", "fixing"})
@@ -1440,7 +1440,7 @@ func TestStatusSaysWhatAConfirmingCheckWaitsFor(t *testing.T) {
 		Last: checksandalerts.Observation{Status: "ok", Message: "command exited 0"}}, State: "confirming_failure"}
 	b, _ := json.Marshal(map[string]any{"summary": map[string]any{"exit_code": 0, "attention": []any{}}, "checks": map[string]any{"pgbouncer/pgbouncer_answers": answers}})
 	text, err := capture(t, func() error { return printStatus(b, "", false) })
-	want := "pgbouncer/pgbouncer_answers  confirming_failure the latest run is healthy, but runs have failed since 10:41:07 UTC; the check counts as failing until it has been healthy for 1m (recovered_after_healthy_for), so that a check that fails on and off still alerts: command exited 0\n"
+	want := "pgbouncer/pgbouncer_answers  confirming_failure  the latest run is healthy, but runs have failed since 10:41:07 UTC; the check counts as failing until it has been healthy for 1m (recovered_after_healthy_for), so that a check that fails on and off still alerts: command exited 0\n"
 	if err != nil || !strings.Contains(text, want) {
 		t.Fatalf("missing %q in %q (%v)", want, text, err)
 	}
@@ -1500,8 +1500,10 @@ func TestFilesystemsMissingFromFilesystemsToIgnoreOnTheCommandLine(t *testing.T)
 		"      root_filesystem_is_below_95_percent: {node_filesystem: /, fail_when_measurement_above: {space_used_percent: 95}, alert_severity: sos}\n"
 	os.WriteFile(filepath.Join(dir, "check_groups", "checks.yml"), []byte(checks), 0600)
 	output, err := capture(t, func() error { return run([]string{"validate", "--config-dir", dir}) })
-	want := "Valid configuration: 1 check group, 0 alert destinations\nThis node sends alerts to nobody.\nfilesystems/every_filesystem_is_below_90_percent: no destination receives alerts with alert_severity warn; add the severity to a destination's alert_severities, or change the check's send_alerts_only_to_destinations.\nfilesystems/root_filesystem_is_below_95_percent: no destination receives alerts with alert_severity sos; add the severity to a destination's alert_severities, or change the check's send_alerts_only_to_destinations.\n" +
-		"An every_disk_and_network_filesystem check alerts for every filesystem beyond the check's limits and outside the check's filesystems_to_ignore list. The filesystems listed below also have a node_filesystem check with a limit, so a full filesystem would send two alerts. Add each listed filesystem to filesystems_to_ignore:\n" +
+	want := "Valid configuration: 1 check group, 0 alert destinations\nThis node sends alerts to nobody.\n\n" +
+		"Warning: filesystems/every_filesystem_is_below_90_percent: no destination receives alerts with alert_severity warn; add the severity to a destination's alert_severities, or change the check's send_alerts_only_to_destinations.\n\n" +
+		"Warning: filesystems/root_filesystem_is_below_95_percent: no destination receives alerts with alert_severity sos; add the severity to a destination's alert_severities, or change the check's send_alerts_only_to_destinations.\n\n" +
+		"Warning: An every_disk_and_network_filesystem check alerts for every filesystem beyond the check's limits and outside the check's filesystems_to_ignore list. The filesystems listed below also have a node_filesystem check with a limit, so a full filesystem would send two alerts. Add each listed filesystem to filesystems_to_ignore:\n" +
 		"  filesystems/every_filesystem_is_below_90_percent: / is missing from filesystems_to_ignore; filesystems/root_filesystem_is_below_95_percent also checks the filesystem\n"
 	if err != nil || output != want {
 		t.Fatalf("%q %v", output, err)
@@ -1561,8 +1563,10 @@ func TestFailedSystemdUnitsOnTheCommandLine(t *testing.T) {
 		"  myapp:\n" + timings + "    checks:\n      myapp_service_is_running: {systemd_unit_state: {systemd_unit: myapp.service, fail_when: the_unit_is_not_active}, alert_severity: sos}\n"
 	os.WriteFile(filepath.Join(dir, "check_groups", "checks.yml"), []byte(checks), 0600)
 	output, err := capture(t, func() error { return run([]string{"validate", "--config-dir", dir}) })
-	want := "Valid configuration: 2 check groups, 0 alert destinations\nThis node sends alerts to nobody.\nfailed_systemd_units/machine_has_no_failed_systemd_unit: no destination receives alerts with alert_severity warn; add the severity to a destination's alert_severities, or change the check's send_alerts_only_to_destinations.\nmyapp/myapp_service_is_running: no destination receives alerts with alert_severity sos; add the severity to a destination's alert_severities, or change the check's send_alerts_only_to_destinations.\n" +
-		"An every_systemd_unit check alerts for every failed systemd unit outside the check's systemd_units_to_ignore list. The units listed below also have a systemd_unit_state check, so a unit failure would send two alerts. Add each listed unit to systemd_units_to_ignore:\n" +
+	want := "Valid configuration: 2 check groups, 0 alert destinations\nThis node sends alerts to nobody.\n\n" +
+		"Warning: failed_systemd_units/machine_has_no_failed_systemd_unit: no destination receives alerts with alert_severity warn; add the severity to a destination's alert_severities, or change the check's send_alerts_only_to_destinations.\n\n" +
+		"Warning: myapp/myapp_service_is_running: no destination receives alerts with alert_severity sos; add the severity to a destination's alert_severities, or change the check's send_alerts_only_to_destinations.\n\n" +
+		"Warning: An every_systemd_unit check alerts for every failed systemd unit outside the check's systemd_units_to_ignore list. The units listed below also have a systemd_unit_state check, so a unit failure would send two alerts. Add each listed unit to systemd_units_to_ignore:\n" +
 		"  failed_systemd_units/machine_has_no_failed_systemd_unit: myapp.service is missing from systemd_units_to_ignore; myapp/myapp_service_is_running also checks the systemd unit\n"
 	if err != nil || output != want {
 		t.Fatalf("%q %v", output, err)
@@ -1595,9 +1599,9 @@ func TestFailedSystemdUnitsOnTheCommandLine(t *testing.T) {
 	status, _ := json.Marshal(map[string]any{"summary": map[string]any{"exit_code": 1, "attention": []any{}}, "checks": map[string]any{key: check}})
 	output, err = capture(t, func() error { return printStatus(status, "failed_systemd_units", false) })
 	for _, want := range []string{
-		key + " failed       2 systemd units failed: backup.service, certbot.service\n",
-		"  backup.service                                        failed       " + message + "\n",
-		"  certbot.service                                       confirming_failure systemd unit certbot.service failed (systemd result: signal)\n",
+		key + "  failed              2 systemd units failed: backup.service, certbot.service\n",
+		"  backup.service   failed              " + message + "\n",
+		"  certbot.service  confirming_failure  systemd unit certbot.service failed (systemd result: signal)\n",
 		"  Open failure incident of backup.service, alert severity warn:\n  Confirmed incident: incident-of-backup\n",
 	} {
 		if !strings.Contains(output, want) {
@@ -1621,9 +1625,9 @@ func TestFailedSystemdUnitsOnTheCommandLine(t *testing.T) {
 		Events: []checksandalerts.Event{{CheckGroup: "failed_systemd_units", Check: "machine_has_no_failed_systemd_unit", Finding: "backup.service", Type: "failed", Message: message}}})
 	output, _ = capture(t, func() error { return printNode(node, false, time.Now()) })
 	for _, want := range []string{
-		"  backup.service                                        failed       " + message + "\n",
+		"  backup.service  failed  " + message + "\n",
 		"  Open failure incident of backup.service, alert severity warn:\n",
-		" failed               " + key + ": backup.service " + message + "\n",
+		"  failed  " + key + ": backup.service — " + message + "\n",
 	} {
 		if !strings.Contains(output, want) {
 			t.Fatalf("missing %q in %q", want, output)
@@ -1644,10 +1648,13 @@ func TestValidationWarningsOnTheCommandLine(t *testing.T) {
 	checks := "check_groups:\n  postgres:\n" + timings + "    checks:\n      postgres_service_is_running: {systemd_unit_state: {systemd_unit: postgresql.service, fail_when: the_unit_is_not_active}, alert_severity: warn}\n" +
 		"  myapp:\n" + timings + "    checks:\n      myapp_answers_health_request: {tcp: '127.0.0.1:8080', alert_severity: sos, no_alerts_or_recovery_actions_while_these_checks_fail: [postgres/postgres_service_is_running]}\n"
 	os.WriteFile(filepath.Join(dir, "check_groups", "checks.yml"), []byte(checks), 0600)
-	warning := "While a check named in another check's no_alerts_or_recovery_actions_while_these_checks_fail fails, MMWatchdog sends one alert, for the named check and with the named check's alert_severity. Each check listed below names a check that has a lower alert_severity than the listed check. So while the named check fails, a destination that takes only the listed check's higher alert_severity gets no alert. Give the named check the alert_severity that the named check's failure deserves:\n" +
+	warning := "Warning: While a check named in another check's no_alerts_or_recovery_actions_while_these_checks_fail fails, MMWatchdog sends one alert, for the named check and with the named check's alert_severity. Each check listed below names a check that has a lower alert_severity than the listed check. So while the named check fails, a destination that takes only the listed check's higher alert_severity gets no alert. Give the named check the alert_severity that the named check's failure deserves:\n" +
 		"  myapp/myapp_answers_health_request has alert_severity sos and names postgres/postgres_service_is_running, which has alert_severity warn\n"
 	output, err := capture(t, func() error { return run([]string{"validate", "--config-dir", dir}) })
-	if want := "Valid configuration: 2 check groups, 0 alert destinations\nThis node sends alerts to nobody.\nmyapp/myapp_answers_health_request: no destination receives alerts with alert_severity sos; add the severity to a destination's alert_severities, or change the check's send_alerts_only_to_destinations.\npostgres/postgres_service_is_running: no destination receives alerts with alert_severity warn; add the severity to a destination's alert_severities, or change the check's send_alerts_only_to_destinations.\n" + warning; err != nil || output != want {
+	if want := "Valid configuration: 2 check groups, 0 alert destinations\nThis node sends alerts to nobody.\n\n" +
+		"Warning: myapp/myapp_answers_health_request: no destination receives alerts with alert_severity sos; add the severity to a destination's alert_severities, or change the check's send_alerts_only_to_destinations.\n\n" +
+		"Warning: postgres/postgres_service_is_running: no destination receives alerts with alert_severity warn; add the severity to a destination's alert_severities, or change the check's send_alerts_only_to_destinations.\n\n" +
+		warning; err != nil || output != want {
 		t.Fatalf("%q %v", output, err)
 	}
 	output, err = capture(t, func() error { return run([]string{"validate", "--json", "--config-dir", dir}) })
@@ -1690,7 +1697,7 @@ func TestValidationWarningsOnTheCommandLine(t *testing.T) {
 	reply.ChecksThatNameACheckWithALowerAlertSeverity = result.Lower
 	reply.SystemdUnitsMissingFromSystemdUnitsToIgnore = []checksandalerts.SystemdUnitMissingFromUnitsToIgnore{{CheckGroup: "failed_systemd_units", Check: "machine_has_no_failed_systemd_unit", SystemdUnit: "myapp.service", SystemdUnitStateCheck: "myapp/myapp_service_is_running"}}
 	output, err = capture(t, func() error { return run([]string{"reload", "--socket", socket}) })
-	if err != nil || !strings.HasPrefix(output, "The configuration is active.\nAn every_systemd_unit check alerts for every failed systemd unit") || !strings.HasSuffix(output, "myapp/myapp_service_is_running also checks the systemd unit\n"+warning) {
+	if err != nil || !strings.HasPrefix(output, "The configuration is active.\n\nWarning: An every_systemd_unit check alerts for every failed systemd unit") || !strings.HasSuffix(output, "myapp/myapp_service_is_running also checks the systemd unit\n\n"+warning) {
 		t.Fatalf("%q %v", output, err)
 	}
 	reply.NewOrChangedDestinations = []string{"team_chat"}

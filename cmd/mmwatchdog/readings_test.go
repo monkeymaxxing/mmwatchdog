@@ -236,8 +236,12 @@ func TestReadingsShowsEveryReading(t *testing.T) {
 		runs = append(runs, store.RunReadings{At: now.Add(time.Duration(index) * time.Second), CheckGroup: "machine", Check: "memory", Measurements: map[string]store.MeasurementReading{"memory_used_percent": {Value: float64(index), Unit: "percent"}}})
 	}
 	result := readingsResult{Since: now, Until: now.Add(149 * time.Second), CheckGroup: "machine", Nodes: []nodeReadings{summarizeReadings("", runs)}}
-	output, err := capture(t, func() error { printReadings(result, nil, false); return nil })
-	if err != nil || strings.Count(output, "\n    15:") != 150 || !strings.Contains(output, "150 readings\n") || !strings.Contains(output, "only records") {
+	compressed, err := capture(t, func() error { printReadings(result, nil, false); return nil })
+	if err != nil || !strings.Contains(compressed, "150 readings (0 to 149)") || !strings.Contains(compressed, "--all") || !strings.Contains(compressed, "only records") {
+		t.Fatal(compressed, err)
+	}
+	output, err := capture(t, func() error { printReadingsList(result, nil, false, true); return nil })
+	if err != nil || strings.Count(output, "\n    15:") != 150 || !strings.Contains(output, "150 readings\n") || !strings.Contains(output, "only records") || strings.Contains(output, "--all") {
 		t.Fatal(output, err)
 	}
 }

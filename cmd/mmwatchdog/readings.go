@@ -20,7 +20,7 @@ import (
 )
 
 type readingsOptions struct {
-	onHub, asJSON, chart                          bool
+	onHub, asJSON, chart, all                     bool
 	configDir, node, nodeGroup, checkGroup, check string
 	since, until                                  time.Time
 }
@@ -36,6 +36,7 @@ func parseReadingsOptions(args []string, onHub bool, now time.Time) (readingsOpt
 	flags.StringVar(&until, "until", "", "readings through the RFC 3339 time given by --until; requires --since")
 	flags.BoolVar(&options.asJSON, "json", false, "print readings and summaries as JSON")
 	flags.BoolVar(&options.chart, "chart", false, "draw a chart of each measurement instead of listing its readings")
+	flags.BoolVar(&options.all, "all", false, "list every reading without compressing long in-limit spans")
 	if onHub {
 		flags.StringVar(&options.nodeGroup, "node-group", "", "readings of every node in the node group named by --node-group")
 	}
@@ -288,7 +289,7 @@ func showReadings(options readingsOptions) error {
 	if options.chart {
 		chart = &readingsChartOptions{width: width}
 	}
-	printReadings(cleaned(result), chart, chartColor(terminal, os.Getenv("NO_COLOR")))
+	printReadingsList(cleaned(result), chart, useColor(terminal, os.Getenv("NO_COLOR"), os.Getenv("TERM")), options.all)
 	return nil
 }
 
@@ -354,8 +355,17 @@ func styledText(text, style string, styled bool) string {
 	return text
 }
 
+const (
+	readingCompressionThreshold = 20
+	readingMinSpanToCompress    = 4
+)
+
 // printReadings uses the same measurement blocks for lists and charts.
 func printReadings(result readingsResult, chart *readingsChartOptions, styled bool) {
+	printReadingsList(result, chart, styled, false)
+}
+
+func printReadingsList(result readingsResult, chart *readingsChartOptions, styled, showAll bool) {
 	selection := []string{}
 	if result.NodeGroup != "" {
 		selection = append(selection, "node group "+result.NodeGroup)
@@ -417,16 +427,16 @@ func printReadings(result readingsResult, chart *readingsChartOptions, styled bo
 			fmt.Print(drawReadingsChart(series[key], result.Since, result.Until, chart.width, styled, result.NodeGroup != ""))
 		}
 		fmt.Println()
-		printReadingNodes(result, key, chart != nil, varying)
+		printReadingNodes(result, key, chart != nil, varying, styled, showAll)
 	}
 	if len(keys) == 0 {
 		fmt.Println()
-		printReadingNodes(result, "", chart != nil, false)
+		printReadingNodes(result, "", chart != nil, false, styled, showAll)
 	}
 }
 
 // printReadingNodes aligns each node's count, readings, and summary after its name.
-func printReadingNodes(result readingsResult, key string, chart, varying bool) {
+func printReadingNodes(result readingsResult, key string, chart, varying, styled, showAll bool) {
 	nodeWidth := 0
 	for _, node := range result.Nodes {
 		if node.ReadingsAreHealthy {
@@ -479,25 +489,87 @@ func printReadingNodes(result readingsResult, key string, chart, varying bool) {
 				}
 			}
 			fmt.Println(prefix + count)
+			compressed := false
 			if chart {
 				fmt.Print(readingRuns(block.Readings, result.Since, result.Until, indent+"  "))
 			} else {
-				for _, reading := range block.Readings {
-					line := indent + "  " + textTime(reading.At, result.Since, result.Until) + "   " + textNumber(reading.Value)
-					if readingBeyondLimit(reading) {
-						status, _ := readingLimitStatus(reading.MeasurementReading)
-						line += "   " + status
-					}
-					if varying {
-						line += "   (" + readingLimitDescription(reading.MeasurementReading) + ")"
-					}
-					fmt.Println(line)
-				}
+				compressed = printReadingListRows(block.Readings, result.Since, result.Until, indent, onlyRecords, varying, styled, showAll)
 			}
 			fmt.Printf("%slowest %s · highest %s at %s · latest %s at %s\n", indent, textNumber(summary.Lowest.Value), textNumber(summary.Highest.Value), textTime(summary.Highest.At, result.Since, result.Until), textNumber(summary.Latest.Value), textTime(summary.Latest.At, result.Since, result.Until))
+			if compressed {
+				fmt.Printf("%s(use --all to list every reading)\n", indent)
+			}
 		}
 	}
 	if len(healthy) > 0 {
 		fmt.Printf("  %d healthy, none beyond the limit: %s\n", len(healthy), strings.Join(healthy, ", "))
 	}
+}
+
+func printReadingListRows(readings []readingPoint, since, until time.Time, indent string, onlyRecords, varying, styled, showAll bool) bool {
+	printRow := func(reading readingPoint) {
+		line := indent + "  " + textTime(reading.At, since, until) + "   " + textNumber(reading.Value)
+		if readingBeyondLimit(reading) {
+			status, _ := readingLimitStatus(reading.MeasurementReading)
+			line += "   " + styledText(status, "31", styled)
+		}
+		if varying {
+			line += "   (" + readingLimitDescription(reading.MeasurementReading) + ")"
+		}
+		fmt.Println(line)
+	}
+	if showAll || len(readings) <= readingCompressionThreshold {
+		for _, reading := range readings {
+			printRow(reading)
+		}
+		return false
+	}
+	compressed := false
+	for i := 0; i < len(readings); {
+		if readingBeyondLimit(readings[i]) {
+			printRow(readings[i])
+			i++
+			continue
+		}
+		limitDesc := ""
+		if varying {
+			limitDesc = readingLimitDescription(readings[i].MeasurementReading)
+		}
+		j := i + 1
+		for j < len(readings) && !readingBeyondLimit(readings[j]) {
+			if varying && readingLimitDescription(readings[j].MeasurementReading) != limitDesc {
+				break
+			}
+			j++
+		}
+		if j-i < readingMinSpanToCompress {
+			for k := i; k < j; k++ {
+				printRow(readings[k])
+			}
+			i = j
+			continue
+		}
+		compressed = true
+		low, high := readings[i].Value, readings[i].Value
+		for k := i + 1; k < j; k++ {
+			low = math.Min(low, readings[k].Value)
+			high = math.Max(high, readings[k].Value)
+		}
+		valRange := textNumber(low)
+		if high != low {
+			valRange += " to " + textNumber(high)
+		}
+		span := textTime(readings[i].At, since, until) + " to " + textTime(readings[j-1].At, since, until)
+		qualifier := " within the limits"
+		if onlyRecords {
+			qualifier = ""
+		}
+		line := fmt.Sprintf("%s  %s   %d readings%s (%s)", indent, span, j-i, qualifier, valRange)
+		if varying {
+			line += "   (" + limitDesc + ")"
+		}
+		fmt.Println(line)
+		i = j
+	}
+	return compressed
 }
