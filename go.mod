@@ -2,7 +2,7 @@ module mmwatchdog
 
 go 1.27.0
 
-toolchain go1.27.4
+toolchain go1.27.5
 
 require (
 	go.starlark.net v0.0.0-20260908191801-89a6a09411d5
