@@ -147,17 +147,19 @@ git push origin v0.2.0
 The push runs the workflow `.github/workflows/release.yml` on GitHub. The
 workflow does these steps, in order, and stops at the first that fails:
 
-1. **Checks the tag.** A tag without the `v` fails with `Release tag must
+1. **Runs the full check suite** (`.github/workflows/checks.yml`), so a tag
+   with any failing test or build check never publishes a release.
+2. **Checks the tag.** A tag without the `v` fails with `Release tag must
    start with v, such as v0.1.0.` The development version fails with
    `The development version 0.1.0-dev cannot be published as a release.`
-2. **Installs Go** at the version of the `toolchain` line of `go.mod`, and
+3. **Installs Go** at the version of the `toolchain` line of `go.mod`, and
    confirms that version.
-3. **Builds the archives** with `python3 scripts/release.py VERSION
+4. **Builds the archives** with `python3 scripts/release.py VERSION
    --output-dir DIR`, as on your machine.
-4. **Checks the archives** against `SHA256SUMS` with `sha256sum --check`.
-5. **Attests each archive's provenance** with GitHub's build provenance
+5. **Checks the archives** against `SHA256SUMS` with `sha256sum --check`.
+6. **Attests each archive's provenance** with GitHub's build provenance
    attestation, which records that this workflow built the archive.
-6. **Creates the GitHub release** of the tag, titled `MMWatchdog VERSION`,
+7. **Creates the GitHub release** of the tag, titled `MMWatchdog VERSION`,
    with the two archives and `SHA256SUMS`, and notes that GitHub generates
    from the pull requests. A version with a hyphen becomes a prerelease.
 
