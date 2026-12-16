@@ -2,7 +2,7 @@
 
 # MMWatchdog
 
-**Agent-first server monitoring, maxxed for monkey/human understanding.**
+**Lightweight Linux server monitoring in plain YAML: checks, auto-restarts, and fast alerts.**
 
 MMWatchdog watches your Linux servers and alerts you when something is
 wrong. You list what to watch on each server, such as a service, a web
@@ -54,7 +54,8 @@ simple server systems.
 | **MMWatchdog** (this tool) | Watches your servers, restarts what fails, and alerts you |
 | [MMHotline](https://github.com/monkeymaxxing/mmhotline) | Gets each urgent alert to the person on call, and can let your coding agent investigate first |
 | [doubleshell](https://github.com/monkeymaxxing/doubleshell) | Carries SSH over WireGuard so you can close port 22 to the internet without a laptop VPN |
-| [Monkeymaxxing Stack](https://github.com/monkeymaxxing/monkeymaxxing-stack) | Instructions for your coding agent that build and run a whole production system with the tools above |
+| [Monkeymaxxing Stack](https://github.com/monkeymaxxing/monkeymaxxing-stack) | Open-source server systems framework run by your coding agent - 1 server ($6/mo) to thousands |
+| [Monkeymaxxing Recipes](https://github.com/monkeymaxxing/monkeymaxxing-recipes) | Cookbook of add-on services, framework guides, platform migrations, and provider guides for the Stack |
 
 You install MMWatchdog with MMX. You do not need MMHotline, doubleshell, or the
 Monkeymaxxing Stack to use MMWatchdog. Ready-made extra checks for Stack systems
