@@ -4,7 +4,7 @@
 
 **Lightweight Linux server monitoring in plain YAML: checks, auto-restarts, and fast alerts.**
 
-MMWatchdog watches your Linux servers and alerts you when something is
+MMWatchdog is Monkeymaxxing's Linux server monitoring tool. It watches your Linux servers and alerts you when something is
 wrong. You list what to watch on each server, such as a service, a web
 page, a disk, or a database, in plain YAML files. MMWatchdog runs those
 checks, can restart a service that fails, and sends each alert to the places
