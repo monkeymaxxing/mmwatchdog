@@ -28,8 +28,9 @@ your own ([writing modules reference](docs/reference/writing-modules.md)); the d
 
 ## A pull request is a proposal
 
-MMWatchdog's maintainers write every change that lands in MMWatchdog.
-MMWatchdog's maintainers do not merge code from outside the project.
+Like SQLite, MMWatchdog follows an **open-source, closed-commit** model ("open
+source, not open contribution"): MMWatchdog's maintainers write every change
+that lands in MMWatchdog and do not merge code from outside the project.
 Because MMWatchdog runs as root on your servers and reports server failures,
 the origin of every line of MMWatchdog's code is known.
 No code arrives from a source whose license, authorship, or tools the project

@@ -698,6 +698,10 @@ MMX takes no part in the monitoring.
 
 ## Contributing
 
+Every release is CI-gated (`.github/workflows/release.yml` refuses to publish
+unless all tests pass), and an automated weekly workflow checks dependencies
+and the Go toolchain for known vulnerabilities.
+
 MMWatchdog's code is on GitHub at
 [github.com/monkeymaxxing/mmwatchdog](https://github.com/monkeymaxxing/mmwatchdog),
 with the release archives. Report issues and send changes on GitHub. For
